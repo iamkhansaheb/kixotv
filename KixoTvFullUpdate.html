@@ -1,0 +1,3869 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Kixo TV — Live TV Streaming</title>
+<meta name="theme-color" content="#0a0a12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+<!-- Firebase SDKs (compat build) -->
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-storage-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js"></script>
+
+<!-- HLS.js for M3U8 / Live Streaming -->
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+
+<!-- Live Events Player: Premium Native HTML5 + HLS.js (see KIXO PREMIUM PLAYER below) -->
+
+<style>
+/* =========================================================
+   KIXO TV — GLOBAL DESIGN SYSTEM
+========================================================= */
+:root{
+  --bg:#07070c;
+  --bg-alt:#0d0d16;
+  --surface:#12121d;
+  --surface-2:#181824;
+  --glass:rgba(255,255,255,0.06);
+  --glass-strong:rgba(255,255,255,0.10);
+  --border:rgba(255,255,255,0.08);
+  --primary:#7b2ff7;
+  --primary-2:#a742ff;
+  --accent:#00e0c6;
+  --live:#ff2d55;
+  --hd:#ffb300;
+  --text:#f4f4f8;
+  --text-dim:#a8a8bb;
+  --text-faint:#6f6f85;
+  --success:#2ecc71;
+  --radius-lg:22px;
+  --radius-md:16px;
+  --radius-sm:10px;
+  --shadow-soft:0 10px 30px rgba(0,0,0,0.45);
+  --grad-primary:linear-gradient(135deg,#7b2ff7 0%,#a742ff 50%,#c751ff 100%);
+  --grad-accent:linear-gradient(135deg,#00e0c6 0%,#00a8ff 100%);
+  --grad-live:linear-gradient(135deg,#ff2d55 0%,#ff6b81 100%);
+  --safe-top: env(safe-area-inset-top,0px);
+  --safe-bottom: env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+button,a,.icon-btn,.tool-btn,.kxp-round-btn,.kxp-fs-btn,.kxp-center-btn,.kxp-play-btn,.player-icon-btn,[onclick]{touch-action:manipulation;}
+/* Android TV / remote-control focus highlight (additive — does not alter default look) */
+:focus-visible{outline:3px solid var(--accent,#00e0c6);outline-offset:2px;border-radius:8px;}
+.tv-focus{outline:3px solid var(--accent,#00e0c6) !important;outline-offset:2px;box-shadow:0 0 0 6px rgba(0,224,198,0.18);z-index:2;transition:outline-color .12s ease;}
+html.tv-mode :focus{outline:3px solid var(--accent,#00e0c6);outline-offset:2px;}
+html,body{
+  margin:0;padding:0;height:100%;background:var(--bg);
+  font-family:'Inter','Poppins',sans-serif;color:var(--text);
+  overflow-x:hidden;
+}
+body{
+  background:
+    radial-gradient(circle at 15% 0%, rgba(123,47,247,0.18), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(0,224,198,0.10), transparent 45%),
+    var(--bg);
+}
+h1,h2,h3,h4,.brand,.section-title{font-family:'Poppins',sans-serif;}
+::-webkit-scrollbar{display:none;}
+*{scrollbar-width:none;}
+a{color:inherit;text-decoration:none;}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;}
+img{-webkit-user-drag:none;user-select:none;}
+
+/* ===== APP SHELL ===== */
+#app{
+  max-width:560px;margin:0 auto;position:relative;min-height:100vh;
+  padding-bottom:calc(78px + var(--safe-bottom));
+}
+/* ---- Premium OTT-style page transition system ----
+   All pages stay mounted in the DOM at all times (no display:none/block
+   toggling, no rebuild, no reload). Only the active page participates in
+   normal document flow (position:relative) so the app shell's height
+   always matches the visible page; every other page is taken out of
+   flow (position:absolute) while fully transparent, so it can never
+   cause a layout jump. Only transform + opacity are animated, both of
+   which are GPU-accelerated, giving a smooth 240ms crossfade with zero
+   flicker, blank frame, or scroll jump between Home <-> Live Events. */
+.page{
+  position:absolute;top:0;left:0;width:100%;
+  opacity:0;visibility:hidden;pointer-events:none;
+  transform:translate3d(0,8px,0);
+  transition:opacity .24s cubic-bezier(.4,0,.2,1), transform .24s cubic-bezier(.4,0,.2,1), visibility 0s linear .24s;
+  will-change:transform,opacity;
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+}
+.page.active{
+  position:relative;
+  opacity:1;visibility:visible;pointer-events:auto;
+  transform:translate3d(0,0,0);
+  transition:opacity .24s cubic-bezier(.4,0,.2,1), transform .24s cubic-bezier(.4,0,.2,1);
+}
+
+/* ===== SPLASH ===== */
+#splash{
+  position:fixed;inset:0;z-index:9999;background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  transition:opacity .5s ease, visibility .5s ease;
+}
+#splash.hide{opacity:0;visibility:hidden;pointer-events:none;}
+.splash-logo{
+  width:92px;height:92px;border-radius:26px;background:var(--grad-primary);
+  display:flex;align-items:center;justify-content:center;font-size:40px;color:#fff;
+  box-shadow:0 0 60px rgba(123,47,247,0.55);animation:pulseLogo 1.6s ease-in-out infinite;
+}
+@keyframes pulseLogo{0%,100%{transform:scale(1);}50%{transform:scale(1.07);}}
+.splash-title{font-weight:800;font-size:26px;letter-spacing:0.5px;}
+.splash-sub{color:var(--text-dim);font-size:13px;}
+.splash-loader{width:140px;height:4px;border-radius:4px;background:var(--glass);overflow:hidden;margin-top:8px;}
+.splash-loader-bar{width:40%;height:100%;background:var(--grad-primary);border-radius:4px;animation:loading 1.1s ease-in-out infinite;}
+@keyframes loading{0%{transform:translateX(-100%);}100%{transform:translateX(350%);}}
+
+/* ===== TOP HEADER ===== */
+.top-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:calc(10px + var(--safe-top)) 18px 8px;
+  min-height:44px;
+}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:18px;
+  font-family:'Playfair Display','Poppins',sans-serif;letter-spacing:0.4px;}
+.brand-icon{
+  width:30px;height:30px;border-radius:9px;background:var(--grad-primary);
+  display:flex;align-items:center;justify-content:center;font-size:14px;
+  box-shadow:0 4px 16px rgba(123,47,247,0.5);overflow:hidden;flex-shrink:0;
+}
+.brand-icon img,.brand-icon svg{width:100%;height:100%;object-fit:contain;padding:3px;display:block;}
+.brand-sub{
+  background:var(--grad-accent);-webkit-background-clip:text;background-clip:text;color:transparent;
+  font-size:10.5px;font-weight:800;letter-spacing:1.4px;margin-left:2px;
+}
+.header-actions{display:flex;gap:10px;}
+.icon-btn{
+  width:40px;height:40px;border-radius:50%;background:var(--glass);
+  border:1px solid var(--border);display:flex;align-items:center;justify-content:center;
+  font-size:16px;color:var(--text);backdrop-filter:blur(10px);
+  transition:transform .2s ease, background .2s ease;
+}
+.icon-btn:active{transform:scale(0.9);background:var(--glass-strong);}
+
+/* ===== HOME PAGE PREMIUM GLASS HEADER CARD (Home page only — design only, no function change) ===== */
+#page-home .top-header{padding-top:calc(10px + var(--safe-top));}
+#page-home .header-glass-card{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  width:100%;padding:9px 14px;border-radius:20px;
+  background:linear-gradient(180deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+  border:1px solid transparent;
+  background-clip:padding-box;
+  -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:0 8px 28px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  position:relative;
+}
+#page-home .header-glass-card::before{
+  content:'';position:absolute;inset:0;border-radius:20px;padding:1px;
+  background:linear-gradient(120deg, rgba(123,47,247,0.55), rgba(255,255,255,0.06) 40%, rgba(167,74,255,0.35) 100%);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor; mask-composite:exclude;
+  pointer-events:none;
+}
+#page-home .header-glass-card .brand{gap:10px;}
+#page-home .header-glass-card .brand-icon{box-shadow:0 4px 18px rgba(123,47,247,0.55), 0 0 0 1px rgba(255,255,255,0.08);}
+#page-home .header-glass-card .icon-btn{background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.10);}
+
+/* ===== BANNER SLIDER ===== */
+.banner-wrap{padding:6px 18px 4px;}
+.banner-slider{
+  position:relative;width:100%;aspect-ratio:16/10;border-radius:var(--radius-lg);
+  overflow:hidden;box-shadow:var(--shadow-soft);
+}
+.banner-track{display:flex;height:100%;transition:transform .55s cubic-bezier(.4,0,.2,1);}
+.banner-slide{min-width:100%;height:100%;position:relative;background:var(--surface-2);}
+.banner-slide img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s ease;}
+.banner-slide img.loaded{opacity:1;}
+.banner-slide.clickable{cursor:pointer;}
+.banner-slide.clickable:active{transform:scale(0.985);}
+.banner-img-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-faint);font-size:32px;}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:0.25;}}
+.banner-dots{position:absolute;bottom:10px;right:16px;display:flex;gap:5px;z-index:3;}
+.banner-dots span{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,0.35);transition:all .3s ease;}
+.banner-dots span.active{width:18px;background:var(--accent);}
+
+/* ===== HOME INLINE PLAYER SLOT (replaces banner when a channel is playing) ===== */
+.sticky-top-group{
+  position:sticky;top:0;z-index:40;
+  background:
+    radial-gradient(circle at 15% 0%, rgba(123,47,247,0.18), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(0,224,198,0.10), transparent 45%),
+    var(--bg);
+  background-attachment:fixed;
+}
+.home-player-wrap{display:none;padding:6px 18px 4px;}
+#page-home.player-active .banner-wrap{display:none;}
+#page-home.player-active .home-player-wrap{display:block;}
+
+/* ===== HOME PAGE FIXED-SHELL SCROLL SYSTEM =====
+   Header / Banner-or-Player / Breaking News / Categories stay fixed;
+   only the channel list below scrolls. Bottom Nav is already
+   position:fixed globally. Scoped to #page-home only — every other
+   page keeps its normal full-document scroll behaviour untouched. */
+#page-home.active{
+  display:flex;flex-direction:column;
+  position:fixed;top:0;left:50%;transform:translateX(-50%);
+  width:100%;max-width:560px;height:100vh;height:100dvh;
+  overflow:hidden;padding-bottom:0;
+}
+#page-home.active .top-header{flex:0 0 auto;}
+#page-home.active .sticky-top-group{flex:0 0 auto;position:static;background:var(--bg);}
+#page-home.active #homeChannelSections{
+  flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding-bottom:calc(78px + var(--safe-bottom));
+}
+
+/* ===== NEWS TICKER ===== */
+.news-ticker{
+  margin:12px 18px 0;background:var(--glass);border:1px solid var(--border);
+  border-radius:12px;display:flex;align-items:center;overflow:hidden;height:32px;
+  backdrop-filter:blur(10px);
+}
+.news-tag{
+  background:var(--grad-primary);height:100%;display:flex;align-items:center;padding:0 10px;
+  font-size:9.5px;font-weight:800;flex-shrink:0;letter-spacing:0.5px;
+}
+.news-scroll{flex:1;overflow:hidden;position:relative;height:100%;display:flex;align-items:center;}
+.news-scroll-track{display:inline-block;white-space:nowrap;padding-left:100%;animation:scrollNews 22s linear infinite;font-size:12px;color:var(--text-dim);}
+@keyframes scrollNews{from{transform:translateX(0);}to{transform:translateX(-100%);}}
+.news-vol{padding:0 10px;color:var(--accent);font-size:12px;flex-shrink:0;}
+
+/* ===== SECTIONS ===== */
+.section{padding:20px 18px 4px;}
+.section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+.section-title{font-size:17px;font-weight:700;}
+.see-all{font-size:12px;color:var(--accent);font-weight:600;}
+
+/* Category scroll */
+.cat-scroll{display:flex;gap:14px;overflow-x:auto;padding-bottom:4px;}
+.cat-item{flex-shrink:0;width:76px;display:flex;flex-direction:column;align-items:center;gap:8px;}
+.cat-thumb{
+  width:66px;height:66px;border-radius:20px;background:var(--surface-2);
+  border:1px solid var(--border);display:flex;align-items:center;justify-content:center;
+  overflow:hidden;font-size:26px;transition:transform .2s ease;box-shadow:var(--shadow-soft);
+}
+.cat-item:active .cat-thumb{transform:scale(0.92);}
+.cat-thumb img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s ease;}
+.cat-thumb img.loaded{opacity:1;}
+.cat-name{font-size:11.5px;color:var(--text-dim);text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:76px;}
+.cat-item.active .cat-thumb{background:var(--grad-primary);}
+.cat-item.active .cat-name{color:var(--text);}
+
+/* Channel grid — 3 responsive columns */
+.channel-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+.channel-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);
+  padding:14px;position:relative;overflow:hidden;transition:transform .2s ease, border-color .2s ease;
+  backdrop-filter:blur(12px);
+}
+.channel-card:active{transform:scale(0.96);border-color:var(--primary);}
+.channel-card::before{
+  content:"";position:absolute;top:-40%;right:-40%;width:120px;height:120px;border-radius:50%;
+  background:radial-gradient(circle, rgba(123,47,247,0.18), transparent 70%);pointer-events:none;
+}
+.ch-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+.ch-badges{display:flex;gap:5px;}
+.badge{font-size:9px;font-weight:800;padding:3px 7px;border-radius:6px;letter-spacing:0.5px;}
+.badge-live{background:var(--grad-live);display:flex;align-items:center;gap:3px;}
+.badge-live i{font-size:6px;animation:blink 1.3s infinite;}
+.badge-hd{background:rgba(255,179,0,0.18);color:var(--hd);border:1px solid rgba(255,179,0,0.4);}
+.fav-btn{font-size:14px;color:var(--text-faint);transition:color .2s ease, transform .2s ease;}
+.fav-btn.active{color:var(--live);transform:scale(1.15);}
+.ch-logo-wrap{
+  width:100%;aspect-ratio:16/9;border-radius:12px;background:var(--surface-2);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:10px;
+}
+.ch-logo-wrap img{width:100%;height:100%;object-fit:contain;padding:8px;opacity:0;transition:opacity .3s ease;}
+.ch-logo-wrap img.loaded{opacity:1;}
+.ch-name{font-size:13.5px;font-weight:700;margin:0 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ch-desc{font-size:11px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ch-status{position:absolute;top:14px;right:14px;width:8px;height:8px;border-radius:50%;background:var(--text-faint);}
+.ch-status.online{background:var(--success);box-shadow:0 0 8px var(--success);}
+
+/* Empty states */
+.empty-state{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:50px 20px;color:var(--text-faint);text-align:center;gap:10px;
+}
+.empty-state i{font-size:34px;opacity:.5;}
+.empty-state span{font-size:13px;}
+
+/* Skeleton loaders */
+.skeleton{background:linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 37%, var(--surface) 63%);background-size:400% 100%;animation:shimmer 1.4s ease infinite;}
+@keyframes shimmer{0%{background-position:100% 50%;}100%{background-position:0 50%;}}
+.sk-banner{width:100%;aspect-ratio:16/10;border-radius:var(--radius-lg);}
+.sk-card{aspect-ratio:1/0.95;border-radius:var(--radius-md);}
+
+/* ===== BOTTOM NAV ===== */
+.bottom-nav{
+  position:fixed;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;z-index:500;
+  background:rgba(12,12,20,0.85);backdrop-filter:blur(20px);border-top:1px solid var(--border);
+  display:flex;padding:10px 6px calc(10px + var(--safe-bottom));
+}
+.nav-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--text-faint);font-size:10.5px;font-weight:600;padding:4px 0;transition:color .2s ease;}
+.nav-item i{font-size:19px;}
+.nav-item.active{color:var(--primary-2);}
+.nav-item.active i{color:var(--primary-2);}
+
+/* ===== SEARCH PAGE ===== */
+.search-header{display:flex;align-items:center;gap:14px;padding:calc(16px + var(--safe-top)) 18px 12px;}
+.search-box{
+  flex:1;display:flex;align-items:center;gap:10px;background:var(--surface);
+  border:1px solid var(--border);border-radius:16px;padding:12px 16px;
+}
+.search-box input{flex:1;background:none;border:none;color:var(--text);font-size:14px;outline:none;}
+.search-box input::placeholder{color:var(--text-faint);}
+.chip-row{display:flex;flex-wrap:wrap;gap:10px;padding:0 18px;}
+.chip{padding:9px 16px;background:var(--surface);border:1px solid var(--border);border-radius:20px;font-size:12.5px;font-weight:600;color:var(--text-dim);}
+.chip:active{background:var(--glass-strong);}
+.search-list{padding:6px 18px 20px;display:flex;flex-direction:column;gap:10px;}
+.search-row{
+  display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--border);
+  border-radius:14px;padding:10px 12px;
+}
+.search-row-logo{width:46px;height:46px;border-radius:10px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;}
+.search-row-logo img{width:100%;height:100%;object-fit:contain;padding:5px;opacity:0;transition:opacity .3s ease;}
+.search-row-logo img.loaded{opacity:1;}
+.search-row-info{flex:1;min-width:0;}
+.search-row-name{font-size:13.5px;font-weight:700;}
+.search-row-cat{font-size:11px;color:var(--text-faint);}
+
+/* ===== SETTINGS PAGE ===== */
+.profile-card{
+  margin:calc(12px + var(--safe-top)) 18px 6px;padding:14px 18px;border-radius:var(--radius-lg);
+  background:linear-gradient(135deg, rgba(123,47,247,0.22), rgba(0,224,198,0.10));
+  border:1px solid var(--border);display:flex;align-items:center;gap:14px;
+  backdrop-filter:blur(14px);box-shadow:var(--shadow-soft);
+}
+.profile-avatar{
+  width:46px;height:46px;border-radius:14px;background:var(--grad-primary);
+  display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;flex-shrink:0;
+  overflow:hidden;
+}
+.profile-avatar img,.profile-avatar svg{width:100%;height:100%;object-fit:contain;padding:4px;display:block;}
+.profile-name{font-size:15px;font-weight:800;font-family:'Playfair Display','Poppins',sans-serif;letter-spacing:0.3px;}
+.profile-role{font-size:11.5px;color:var(--accent);font-weight:600;display:flex;align-items:center;gap:5px;margin-top:2px;}
+.settings-group{padding:16px 18px 4px;}
+.settings-group-title{font-size:12.5px;color:var(--text-faint);font-weight:700;letter-spacing:0.5px;text-transform:uppercase;margin-bottom:10px;}
+.settings-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;}
+.settings-item{display:flex;align-items:center;gap:14px;padding:15px 16px;border-bottom:1px solid var(--border);}
+.settings-item:last-child{border-bottom:none;}
+.settings-item:active{background:var(--glass);}
+.si-icon{width:34px;height:34px;border-radius:10px;background:var(--glass);display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:14px;flex-shrink:0;}
+.si-label{flex:1;font-size:13.5px;font-weight:600;}
+.si-value{font-size:12px;color:var(--text-faint);}
+.si-chevron{color:var(--text-faint);font-size:12px;}
+.toggle{width:44px;height:26px;border-radius:20px;background:var(--surface-2);position:relative;flex-shrink:0;transition:background .25s ease;}
+.toggle.on{background:var(--grad-primary);}
+.toggle-knob{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .25s ease;box-shadow:0 2px 6px rgba(0,0,0,0.3);}
+.toggle.on .toggle-knob{left:21px;}
+.logout-btn{
+  margin:22px 18px 10px;padding:15px;text-align:center;background:rgba(255,45,85,0.1);
+  border:1px solid rgba(255,45,85,0.3);border-radius:var(--radius-md);color:var(--live);font-weight:700;font-size:14px;
+}
+.app-version{text-align:center;color:var(--text-faint);font-size:11px;padding:6px 0 20px;}
+
+/* ===== PLAYER MODULE (reusable — lives inline on Home, or reparented into #playerPage for fullscreen) ===== */
+#playerPage{
+  position:fixed;inset:0;background:#000;z-index:2000;display:none;flex-direction:column;
+}
+#playerPage.active{display:flex;}
+
+.player-module{position:relative;width:100%;background:#000;overflow:hidden;}
+.player-module.mode-inline{aspect-ratio:16/10;border-radius:var(--radius-lg);box-shadow:var(--shadow-soft);}
+.player-module.mode-fullscreen{position:fixed;inset:0;width:100%;height:100vh;border-radius:0;z-index:2000;}
+.player-module.mode-fullscreen.force-landscape{
+  width:100vh;height:100vw;top:50%;left:50%;right:auto;bottom:auto;
+  transform:translate(-50%,-50%) rotate(90deg);transform-origin:center center;
+}
+#videoEl{width:100%;height:100%;background:#000;display:block;}
+.video-fit-contain #videoEl{object-fit:contain;}
+.video-fit-cover #videoEl{object-fit:cover;}
+.video-fit-fill #videoEl{object-fit:fill;}
+
+/* mini (inline) mode hides advanced tools; fullscreen mode hides the mini-only expand/close pair */
+.player-module.mode-inline .full-only{display:none !important;}
+.player-module.mode-fullscreen .inline-only{display:none !important;}
+.player-module.mode-inline .player-center-controls button{font-size:20px;}
+.player-module.mode-inline .player-play-btn{width:52px;height:52px;font-size:20px;}
+.player-module.mode-inline .player-tools{display:none;}
+
+.player-overlay{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;justify-content:space-between;opacity:1;transition:opacity .3s ease;background:linear-gradient(180deg,rgba(0,0,0,0.55) 0%,transparent 18%,transparent 70%,rgba(0,0,0,0.65) 100%);}
+.player-overlay.hidden-controls{opacity:0;pointer-events:none;}
+.player-top-bar{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 0;}
+.player-module.mode-fullscreen .player-top-bar{padding-top:calc(14px + var(--safe-top));}
+.player-top-left{display:flex;align-items:center;gap:12px;min-width:0;}
+.player-back{width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:14px;transition:background .2s ease,transform .2s ease;}
+.player-module.mode-fullscreen .player-back{width:48px;height:48px;background:rgba(255,255,255,0.2);font-size:19px;}
+.player-back:active{transform:scale(0.9);background:rgba(255,255,255,0.28);}
+.player-title-block{min-width:0;}
+.player-live-badge{display:inline-flex;align-items:center;gap:4px;background:var(--grad-live);padding:2px 8px;border-radius:8px;font-size:9px;font-weight:800;margin-bottom:2px;}
+.player-title-block h3{margin:0;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;}
+.player-top-right{display:flex;gap:10px;flex-shrink:0;}
+.player-icon-btn{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,0.12);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;}
+.player-module.mode-inline .player-icon-btn{width:32px;height:32px;font-size:12px;}
+
+.player-center-controls{display:flex;align-items:center;justify-content:center;gap:26px;}
+.player-center-controls button{color:#fff;font-size:26px;}
+.player-chan-btn{
+  width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,0.10);
+  display:flex;align-items:center;justify-content:center;font-size:15px !important;flex-shrink:0;
+  transition:transform .15s ease, background .15s ease;
+}
+.player-chan-btn:active{transform:scale(0.88);background:rgba(255,255,255,0.22);}
+.player-module.mode-inline .player-chan-btn{width:32px;height:32px;font-size:12px !important;}
+.player-play-btn{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,0.16);display:flex;align-items:center;justify-content:center;font-size:26px;backdrop-filter:blur(6px);}
+.seek-indicator{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.6);border-radius:50%;width:70px;height:70px;display:flex;align-items:center;justify-content:center;flex-direction:column;font-size:11px;opacity:0;transition:opacity .2s ease;pointer-events:none;}
+.seek-indicator.show{opacity:1;}
+.seek-indicator i{font-size:20px;margin-bottom:2px;}
+.seek-indicator.left{left:12%;}
+.seek-indicator.right{right:12%;}
+
+.brightness-overlay{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1;}
+
+.gesture-indicator{
+  position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.65);
+  backdrop-filter:blur(8px);border-radius:16px;padding:14px 10px;display:flex;flex-direction:column;
+  align-items:center;gap:8px;opacity:0;transition:opacity .15s ease;pointer-events:none;z-index:6;width:44px;
+}
+.gesture-indicator.show{opacity:1;}
+.gesture-indicator.left{left:16px;}
+.gesture-indicator.right{right:16px;}
+.gesture-indicator i{color:#fff;font-size:15px;}
+.gesture-bar{width:4px;height:70px;background:rgba(255,255,255,0.25);border-radius:4px;position:relative;overflow:hidden;}
+.gesture-bar-fill{position:absolute;bottom:0;left:0;width:100%;background:var(--grad-primary);border-radius:4px;transition:height .05s linear;}
+.gesture-indicator span{color:#fff;font-size:10px;font-weight:700;}
+
+.player-bottom{padding:0 16px calc(14px + var(--safe-bottom));}
+.progress-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.time-txt{font-size:11px;color:#ddd;min-width:38px;}
+.progress-bar{flex:1;height:4px;background:rgba(255,255,255,0.25);border-radius:4px;position:relative;}
+.progress-fill{position:absolute;left:0;top:0;height:100%;background:var(--grad-primary);border-radius:4px;width:0%;}
+.progress-dot{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 6px rgba(0,0,0,0.5);left:0%;}
+.live-dot-badge{display:flex;align-items:center;gap:4px;font-size:10px;font-weight:800;color:var(--live);}
+.player-tools{display:flex;justify-content:space-between;}
+.tool-btn{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9.5px;color:#ddd;font-weight:600;flex:1;}
+.tool-btn i{font-size:17px;}
+
+/* Player side menus */
+.player-menu{
+  position:absolute;top:60px;right:14px;background:rgba(20,20,30,0.92);backdrop-filter:blur(16px);
+  border:1px solid var(--border);border-radius:14px;padding:8px;min-width:120px;z-index:10;
+  display:none;flex-direction:column;
+}
+.player-menu.show{display:flex;}
+.player-menu-item{padding:10px 14px;font-size:13px;border-radius:8px;color:#eee;font-weight:600;display:flex;justify-content:space-between;align-items:center;}
+.player-menu-item.selected{background:var(--grad-primary);color:#fff;}
+.player-menu-title{font-size:10.5px;color:var(--text-faint);padding:6px 10px 2px;font-weight:700;text-transform:uppercase;}
+
+.player-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.3);z-index:5;}
+.player-loading.hide{display:none;}
+
+/* Shown instead of auto-resuming playback when the user returns to a
+   page whose stream was suspended in the background (memory/network
+   release while away). Tapping reloads the stream fresh. */
+.player-resume-overlay{
+  position:absolute;inset:0;z-index:9;display:none;align-items:center;justify-content:center;
+  background:rgba(0,0,0,0.55);
+}
+.player-resume-overlay.show{display:flex;}
+.player-resume-overlay button{
+  width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,0.18);backdrop-filter:blur(6px);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;
+}
+.player-resume-overlay button:active{transform:scale(0.92);}
+.spinner{width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,0.2);border-top-color:var(--primary-2);animation:spin 0.8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.player-lock-screen{position:absolute;inset:0;z-index:20;display:none;align-items:center;justify-content:center;}
+.player-lock-screen.show{display:flex;}
+.unlock-btn{width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,0.15);display:flex;align-items:center;justify-content:center;font-size:20px;}
+
+.player-error{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#000;z-index:8;color:var(--text-dim);text-align:center;padding:20px;}
+.player-error.show{display:flex;}
+.retry-btn{padding:10px 24px;background:var(--grad-primary);border-radius:12px;font-weight:700;font-size:13px;}
+
+.toast{
+  position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(20,20,30,0.95);
+  border:1px solid var(--border);padding:11px 20px;border-radius:30px;font-size:12.5px;font-weight:600;
+  z-index:5000;opacity:0;transition:opacity .3s ease, transform .3s ease;pointer-events:none;max-width:80%;text-align:center;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(-6px);}
+
+/* ===== LIVE EVENTS PLACEHOLDER ===== */
+.placeholder-page{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  min-height:70vh;padding:20px 30px;gap:16px;
+}
+.placeholder-icon{
+  width:84px;height:84px;border-radius:26px;background:var(--grad-primary);
+  display:flex;align-items:center;justify-content:center;font-size:34px;color:#fff;
+  box-shadow:0 10px 40px rgba(123,47,247,0.45);
+}
+.placeholder-title{font-size:20px;font-weight:800;font-family:'Playfair Display','Poppins',sans-serif;letter-spacing:1px;}
+.placeholder-sub{color:var(--text-dim);font-size:13px;line-height:1.6;max-width:280px;}
+
+/* ===== DESCRIPTION OVERLAY PAGE ===== */
+#descriptionPage{
+  position:fixed;inset:0;z-index:3000;background:var(--bg);display:none;flex-direction:column;
+}
+#descriptionPage.active{display:flex;}
+.desc-header{
+  display:flex;align-items:center;gap:14px;padding:calc(16px + var(--safe-top)) 18px 12px;
+  border-bottom:1px solid var(--border);
+  background:
+    radial-gradient(circle at 15% 0%, rgba(123,47,247,0.18), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(0,224,198,0.10), transparent 45%),
+    var(--bg);
+}
+.desc-title{font-size:16.5px;font-weight:800;font-family:'Playfair Display','Poppins',sans-serif;}
+.desc-body{flex:1;overflow-y:auto;padding:20px 20px calc(30px + var(--safe-bottom));}
+.desc-card{
+  background:var(--glass);border:1px solid var(--border);border-radius:var(--radius-lg);
+  padding:20px;backdrop-filter:blur(16px);box-shadow:var(--shadow-soft);
+  font-size:13.5px;line-height:1.85;color:var(--text-dim);white-space:pre-wrap;
+}
+.desc-loading{display:flex;align-items:center;justify-content:center;padding:60px 0;color:var(--text-faint);gap:10px;font-size:13px;}
+
+/* ---- Developer profile card (rendered inside .desc-card when key=developerInfo) ---- */
+.dev-profile-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;margin-bottom:18px;}
+.dev-avatar{width:84px;height:84px;border-radius:24px;overflow:hidden;background:var(--grad-primary);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(123,47,247,0.4);flex-shrink:0;}
+.dev-avatar img{width:100%;height:100%;object-fit:cover;}
+.dev-avatar i{font-size:32px;color:#fff;}
+.dev-name{font-size:17px;font-weight:800;}
+.dev-desc{font-size:13.5px;line-height:1.8;color:var(--text-dim);white-space:pre-wrap;margin-bottom:16px;}
+.dev-social-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;}
+.dev-social-btn{display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;background:var(--glass);border:1px solid var(--border);font-size:12.5px;font-weight:600;color:var(--text);}
+.dev-social-btn i{font-size:14px;}
+.dev-social-btn.fb i{color:#4267B2;} .dev-social-btn.yt i{color:#FF0000;} .dev-social-btn.web i{color:var(--accent);}
+.dev-social-btn.wa i{color:#25D366;} .dev-social-btn.mail i{color:var(--primary-2);}
+
+/* ---- Check Update page (rendered inside .desc-card when key=checkUpdate) ---- */
+.upd-icon{width:70px;height:70px;border-radius:22px;background:var(--grad-primary);display:flex;align-items:center;justify-content:center;font-size:28px;color:#fff;margin:0 auto 16px;box-shadow:0 8px 24px rgba(123,47,247,0.4);}
+.upd-title{font-size:17px;font-weight:800;text-align:center;margin-bottom:6px;}
+.upd-versions{display:flex;justify-content:center;gap:22px;margin-bottom:16px;color:var(--text-dim);font-size:12.5px;}
+.upd-versions b{color:var(--text);font-size:14px;display:block;margin-top:2px;}
+.upd-desc{font-size:13.5px;line-height:1.8;color:var(--text-dim);white-space:pre-wrap;margin-bottom:18px;text-align:center;}
+.upd-btn{display:block;width:100%;text-align:center;padding:14px;border-radius:14px;background:var(--grad-primary);color:#fff;font-weight:700;font-size:14px;box-shadow:0 8px 20px rgba(123,47,247,0.4);}
+
+/* ---- Splash animation style variants (chosen via Admin Panel) ---- */
+#splash.anim-spinner .splash-logo{animation:none;}
+#splash.anim-spinner .splash-logo::after{content:'';position:absolute;}
+#splash.anim-pulse .splash-logo{animation:pulseLogo 1.1s ease-in-out infinite;}
+#splash.anim-bounce .splash-logo{animation:splashBounce 1.2s ease-in-out infinite;}
+#splash.anim-zoom .splash-logo{animation:splashZoom 1.4s ease-in-out infinite;}
+#splash.anim-fade .splash-logo{animation:splashFade 1.6s ease-in-out infinite;}
+@keyframes splashBounce{0%,100%{transform:translateY(0);}50%{transform:translateY(-14px);}}
+@keyframes splashZoom{0%,100%{transform:scale(1);}50%{transform:scale(1.15);}}
+@keyframes splashFade{0%,100%{opacity:1;}50%{opacity:0.55;}}
+#splash.no-bar .splash-loader{display:none;}
+.splash-bg-img{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0.25;z-index:-1;}
+
+/* =========================================================
+   LIVE EVENTS SYSTEM (Cricket / Football) — self-contained
+   Prefixed with "le-" / "lmp-" so nothing collides with,
+   or alters, any existing class, id or player system.
+========================================================= */
+#page-liveevents .top-header{flex:0 0 auto;}
+.le-player-wrap{display:none;padding:6px 16px 4px;flex:0 0 auto;}
+#page-liveevents.player-active .le-player-wrap{display:block;}
+.le-body{padding:6px 16px calc(26px + var(--safe-bottom));}
+
+/* Fixed shell: header + player stay put, only the match schedule below
+   scrolls — same pattern as the Home page (requirement 1 + 8). */
+#page-liveevents.active{
+  display:flex;flex-direction:column;
+  position:fixed;top:0;left:50%;transform:translateX(-50%);
+  width:100%;max-width:560px;height:100vh;height:100dvh;
+  overflow:hidden;
+}
+#page-liveevents.active .le-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+.le-section-label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:1.2px;color:var(--text-faint);text-transform:uppercase;margin:18px 2px 10px;}
+.le-section-label i{color:var(--primary-2);}
+.le-section-label:first-child{margin-top:4px;}
+
+/* ---- shared cinematic card background (CSS-only stadium/arena feel) ---- */
+.le-arena-bg{
+  position:absolute;inset:0;border-radius:inherit;overflow:hidden;z-index:0;
+  background:
+    radial-gradient(ellipse 120% 60% at 50% -10%, rgba(123,47,247,0.35), transparent 60%),
+    radial-gradient(ellipse 90% 50% at 15% 110%, rgba(0,224,198,0.16), transparent 60%),
+    radial-gradient(ellipse 90% 50% at 85% 110%, rgba(167,66,255,0.16), transparent 60%),
+    repeating-linear-gradient(180deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 4px),
+    linear-gradient(180deg, #0d0d18 0%, #08080f 55%, #0a0a14 100%);
+}
+.le-arena-bg::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.35) 100%);
+}
+
+/* ---- Featured hero card ---- */
+.le-hero{
+  position:relative;border-radius:24px;padding:18px 16px 20px;overflow:hidden;
+  border:1px solid rgba(167,102,255,0.35);
+  box-shadow:0 16px 44px rgba(123,47,247,0.35), inset 0 0 0 1px rgba(255,255,255,0.03);
+  animation:leHeroGlow 3.2s ease-in-out infinite;
+}
+@keyframes leHeroGlow{
+  0%,100%{box-shadow:0 16px 44px rgba(123,47,247,0.32), inset 0 0 0 1px rgba(255,255,255,0.03);}
+  50%{box-shadow:0 16px 50px rgba(123,47,247,0.55), inset 0 0 0 1px rgba(255,255,255,0.06);}
+}
+.le-hero-tag{
+  position:absolute;top:14px;left:16px;z-index:2;display:flex;align-items:center;gap:6px;
+  background:var(--grad-primary);color:#fff;font-size:10px;font-weight:800;letter-spacing:.8px;
+  padding:5px 10px 5px 8px;border-radius:100px;box-shadow:0 4px 14px rgba(123,47,247,0.5);
+}
+
+/* ---- card content (shared by hero + list cards) ---- */
+.le-card{
+  position:relative;border-radius:18px;overflow:hidden;
+  border:1px solid var(--border);box-shadow:var(--shadow-soft);margin-bottom:9px;cursor:pointer;
+  transition:transform .15s ease;
+}
+.le-card:active{transform:scale(0.98);}
+.le-card-inner{position:relative;z-index:2;padding:34px 12px 10px;}
+.le-hero .le-card-inner{padding-top:36px;}
+.le-sport-row{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--text-dim);margin-bottom:9px;}
+.le-sport-row i{color:var(--primary-2);font-size:13px;}
+.le-sport-row .le-divider{opacity:.4;}
+.le-teams-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.le-team{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;}
+.le-team-logo{
+  width:44px;height:44px;border-radius:50%;background:var(--surface-2);border:2px solid rgba(167,102,255,0.55);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 6px 20px rgba(123,47,247,0.35);
+  flex-shrink:0;
+}
+.le-hero .le-team-logo{width:52px;height:52px;}
+.le-team-logo img{width:100%;height:100%;object-fit:cover;}
+.le-team-logo i{font-size:16px;color:var(--text-faint);}
+.le-team-name{font-size:11.5px;font-weight:800;letter-spacing:.3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.le-mid-col{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0 6px;flex-shrink:0;}
+.le-mid-time{font-size:18px;font-weight:800;font-family:'Poppins',sans-serif;color:#fff;line-height:1;}
+.le-hero .le-mid-time{font-size:21px;}
+.le-mid-time span{font-size:11px;font-weight:700;color:var(--primary-2);margin-left:3px;}
+.le-mid-date{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--text-dim);font-weight:600;}
+.le-mid-vs{font-size:13px;font-weight:800;color:var(--accent);letter-spacing:1px;}
+.le-footer-row{display:flex;align-items:center;justify-content:center;margin-top:9px;}
+.le-countdown-pill{
+  display:flex;flex-direction:column;align-items:center;gap:1px;
+  background:rgba(255,255,255,0.05);border:1px solid var(--border);border-radius:100px;
+  padding:5px 16px;backdrop-filter:blur(10px);
+}
+.le-countdown-pill .lbl{font-size:9.5px;letter-spacing:1px;color:var(--text-faint);font-weight:700;}
+.le-countdown-pill .val{font-size:15px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;}
+.le-countdown-pill.is-soon .val{color:var(--hd);}
+.le-countdown-pill.is-live .val{color:var(--live);}
+
+/* ---- status badge (top-right corner) ---- */
+.le-status-badge{
+  position:absolute;top:14px;right:16px;z-index:2;display:flex;align-items:center;gap:5px;
+  font-size:10px;font-weight:800;letter-spacing:.6px;padding:5px 10px;border-radius:100px;
+  backdrop-filter:blur(8px);
+}
+.le-status-badge.upcoming{background:rgba(255,255,255,0.08);color:var(--text-dim);border:1px solid var(--border);}
+.le-status-badge.soon{background:rgba(255,179,0,0.16);color:var(--hd);border:1px solid rgba(255,179,0,0.4);}
+.le-status-badge.soon i{animation:lePulse 1.2s ease-in-out infinite;}
+.le-status-badge.live{background:rgba(255,45,85,0.18);color:var(--live);border:1px solid rgba(255,45,85,0.45);}
+.le-status-badge.live i{animation:lePulse 1s ease-in-out infinite;color:var(--live);}
+.le-status-badge.ended{background:rgba(255,255,255,0.06);color:var(--text-faint);border:1px solid var(--border);}
+.le-status-badge.cancelled{background:rgba(255,45,85,0.10);color:#ff8a9a;border:1px solid rgba(255,45,85,0.3);}
+@keyframes lePulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+
+/* ---- pin / favorite corner controls ---- */
+.le-pin-tag{position:absolute;top:14px;left:16px;z-index:2;color:var(--hd);font-size:14px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6));}
+.le-fav-btn{
+  position:absolute;bottom:14px;right:14px;z-index:3;width:34px;height:34px;border-radius:50%;
+  background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.15);backdrop-filter:blur(8px);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;
+}
+.le-fav-btn.active{color:var(--live);}
+.le-fav-btn:active{transform:scale(0.88);}
+
+/* ---- empty / loading ---- */
+.le-skel-card{height:150px;border-radius:18px;margin-bottom:9px;}
+
+/* =========================================================
+   KIXO PREMIUM LIVE EVENT PLAYER (independent overlay — does
+   not touch or reuse the existing TV channel player system).
+   Original design, inspired by modern OTT players.
+========================================================= */
+/* Now a reusable module: lives INLINE at the top of the Live Events page
+   (portrait, fixed in place, part of the normal page — not a full-page
+   takeover), and reparents into #lePlayerFullscreenPage only when the
+   user taps the Rotate/Fullscreen button — exactly like the Home player. */
+#lmpOverlay{position:relative;width:100%;background:#000;overflow:hidden;display:flex;flex-direction:column;}
+#lmpOverlay.mode-inline{aspect-ratio:16/9;border-radius:var(--radius-lg);box-shadow:var(--shadow-soft);}
+#lmpOverlay.mode-fullscreen{position:fixed;inset:0;width:100%;height:100vh;border-radius:0;z-index:2000;}
+#lmpOverlay.mode-fullscreen.lmp-landscape{
+  width:100vh;height:100vw;top:50%;left:50%;right:auto;bottom:auto;
+  transform:translate(-50%,-50%) rotate(90deg);transform-origin:center center;
+}
+#lePlayerFullscreenPage{position:fixed;inset:0;background:#000;z-index:2000;display:none;flex-direction:column;}
+#lePlayerFullscreenPage.active{display:flex;}
+#lmpOverlay.mode-inline .kxp-fs-btn i{transform:none;}
+
+.kxp-stage{position:relative;width:100%;height:100%;flex:1;min-height:0;background:#000;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;}
+.kxp-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;transition:filter .08s linear;transform-origin:center center;will-change:transform;image-rendering:auto;}
+.kxp-stage.kxp-fit-contain .kxp-video{object-fit:contain;}
+.kxp-stage.kxp-fit-cover .kxp-video{object-fit:cover;}
+.kxp-stage.kxp-fit-fill .kxp-video{object-fit:fill;}
+.kxp-more-row[data-kxp-fit].active{color:var(--accent,#00e0c6);}
+.kxp-more-row[data-kxp-fit].active i{color:var(--accent,#00e0c6);}
+
+/* ---- Gradient overlay holding all controls; fades out on idle ---- */
+.kxp-overlay{
+  position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:space-between;
+  background:linear-gradient(180deg,rgba(0,0,0,0.62) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 68%,rgba(0,0,0,0.72) 100%);
+  opacity:1;transition:opacity .28s ease;pointer-events:none;
+}
+.kxp-overlay.kxp-hidden{opacity:0;}
+.kxp-overlay > *{pointer-events:auto;}
+
+.kxp-top{display:flex;align-items:center;gap:12px;padding:calc(12px + var(--safe-top)) 16px 0;}
+.kxp-round-btn{
+  width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,0.14);border:none;color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;backdrop-filter:blur(6px);
+  transition:background .2s ease,transform .15s ease;
+}
+.kxp-round-btn:active{transform:scale(0.88);background:rgba(255,255,255,0.26);}
+.kxp-round-btn.active{color:var(--live,#ff2d55);}
+.kxp-round-btn#lmpRemindBtn.active{color:var(--accent,#00e0c6);}
+.kxp-top-title{flex:1;min-width:0;text-align:center;}
+.kxp-live-badge{display:inline-flex;align-items:center;gap:5px;background:rgba(255,45,85,0.2);color:var(--live);border:1px solid rgba(255,45,85,0.45);font-size:9px;font-weight:800;letter-spacing:.6px;padding:3px 8px;border-radius:100px;margin-bottom:3px;}
+.kxp-live-badge i{font-size:6px;animation:lePulse 1s ease-in-out infinite;}
+.kxp-match-name{font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56vw;margin:0 auto;}
+
+/* ---- Center transport controls ---- */
+.kxp-center-controls{display:flex;align-items:center;justify-content:center;gap:46px;}
+.kxp-center-btn{
+  position:relative;width:46px;height:46px;color:#fff;font-size:21px;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,0.08);border-radius:50%;backdrop-filter:blur(4px);
+}
+.kxp-center-btn span{position:absolute;bottom:-2px;right:-1px;font-size:8px;font-weight:800;background:rgba(0,0,0,0.55);border-radius:50%;width:15px;height:15px;display:flex;align-items:center;justify-content:center;}
+.kxp-center-btn:active{transform:scale(0.88);}
+.kxp-play-btn{
+  width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,0.18);color:#fff;font-size:20px;
+  display:flex;align-items:center;justify-content:center;backdrop-filter:blur(8px);
+  box-shadow:0 6px 22px rgba(0,0,0,0.35);
+}
+.kxp-play-btn:active{transform:scale(0.9);}
+
+/* ---- Bottom progress ---- */
+.kxp-bottom{padding:0 16px calc(14px + var(--safe-bottom));}
+.kxp-progress-row{display:flex;align-items:center;gap:10px;}
+.kxp-time{font-size:11.5px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;flex-shrink:0;text-shadow:0 1px 4px rgba(0,0,0,.6);}
+.kxp-progress-track{
+  position:relative;flex:1;height:4px;border-radius:4px;background:rgba(255,255,255,0.28);cursor:pointer;
+}
+.kxp-progress-fill{position:absolute;left:0;top:0;bottom:0;width:0%;border-radius:4px;background:var(--grad-primary,linear-gradient(90deg,#7b2ff7,#a742ff));}
+.kxp-progress-thumb{
+  position:absolute;top:50%;left:0%;width:13px;height:13px;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 2px 8px rgba(0,0,0,0.5);
+}
+.kxp-progress-track.kxp-live-mode .kxp-progress-fill{background:var(--grad-live,linear-gradient(90deg,#ff2d55,#ff6b6b));}
+.kxp-fs-btn{width:32px;height:32px;border-radius:8px;background:rgba(255,255,255,0.14);color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.kxp-fs-btn:active{transform:scale(0.88);}
+
+/* ---- Left/Right vertical gesture sliders (brightness / volume) ----
+   Kept in the DOM (the JS still tracks brightness/volume levels from
+   these swipe zones) but never rendered — the screen stays completely
+   clean during gestures; only the actual brightness/volume changes. */
+.kxp-side{ display:none !important; }
+.kxp-side-left{left:18px;}
+.kxp-side-right{right:18px;}
+.kxp-side i{color:#fff;font-size:14px;text-shadow:0 1px 4px rgba(0,0,0,.6);}
+.kxp-slider-track{position:relative;width:4px;height:130px;border-radius:4px;background:rgba(255,255,255,0.28);}
+.kxp-slider-fill{position:absolute;left:0;right:0;bottom:0;height:60%;border-radius:4px;background:var(--grad-primary,linear-gradient(180deg,#a742ff,#7b2ff7));}
+.kxp-slider-thumb{position:absolute;left:50%;bottom:60%;width:12px;height:12px;border-radius:50%;background:#fff;transform:translate(-50%,50%);box-shadow:0 2px 6px rgba(0,0,0,0.5);}
+
+/* ---- Floating value bubble while dragging brightness/volume ---- */
+.kxp-gesture-bubble{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(0.9);z-index:6;
+  background:rgba(20,20,28,0.78);backdrop-filter:blur(10px);border-radius:16px;padding:16px 22px;
+  display:none;flex-direction:column;align-items:center;gap:6px;color:#fff;
+}
+.kxp-gesture-bubble.show{display:none;} /* indicator removed per spec — gesture still adjusts brightness/volume silently */
+.kxp-gesture-bubble i{font-size:22px;}
+.kxp-gesture-bubble span{font-size:14px;font-weight:800;}
+
+/* ---- Double-tap seek flash ---- */
+.kxp-seek-flash{
+  position:absolute;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;align-items:center;gap:4px;
+  color:#fff;font-size:26px;opacity:0;pointer-events:none;
+}
+.kxp-seek-flash span{font-size:11px;font-weight:800;}
+.kxp-seek-flash.kxp-seek-left{left:14%;}
+.kxp-seek-flash.kxp-seek-right{right:14%;}
+.kxp-seek-flash.kxp-flash-play{animation:kxpSeekFlash .55s ease;}
+@keyframes kxpSeekFlash{0%{opacity:0;transform:translateY(-50%) scale(0.8);}30%{opacity:1;transform:translateY(-50%) scale(1);}100%{opacity:0;transform:translateY(-50%) scale(1);}}
+
+/* ---- 2x long-press speed badge ---- */
+.kxp-speed-badge{
+  position:absolute;top:16px;left:50%;transform:translate(-50%,-140%);z-index:6;
+  background:rgba(255,255,255,0.16);backdrop-filter:blur(10px);color:#fff;font-size:12px;font-weight:800;
+  padding:8px 16px;border-radius:100px;display:flex;align-items:center;gap:7px;transition:transform .22s ease;
+}
+.kxp-speed-badge.show{transform:translate(-50%,0);}
+
+/* ---- Loading / buffering ---- */
+.kxp-loading{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,0.55);z-index:7;}
+.kxp-loading.show{display:flex;}
+.kxp-loading-text{color:var(--text-dim,#a8a8bb);font-size:12.5px;font-weight:600;}
+.kxp-buffering{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:6;background:rgba(0,0,0,0.15);}
+.kxp-buffering.show{display:flex;}
+.kxp-spinner{width:46px;height:46px;border-radius:50%;border:3px solid rgba(255,255,255,0.18);border-top-color:#a742ff;animation:kxpSpin .8s linear infinite;}
+.kxp-spinner.small{width:32px;height:32px;border-width:2.5px;}
+@keyframes kxpSpin{to{transform:rotate(360deg);}}
+
+/* ---- Error screen ---- */
+.kxp-error{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#000;z-index:8;color:var(--text-dim,#a8a8bb);text-align:center;padding:24px;}
+.kxp-error.show{display:flex;}
+.kxp-error i{font-size:34px;color:var(--live,#ff2d55);}
+.kxp-retry-btn{background:var(--grad-primary,linear-gradient(135deg,#7b2ff7,#a742ff));color:#fff;border:none;padding:10px 28px;border-radius:100px;font-size:13px;font-weight:700;}
+.kxp-retry-btn:active{transform:scale(0.94);}
+
+/* ---- More menu (bottom sheet: favorite / reminder / stream select) ----
+   NOTE: positioned absolute relative to #lmpOverlay (not fixed) so it rotates
+   correctly together with the landscape-transformed overlay box. */
+.kxp-more-backdrop{position:absolute;inset:0;z-index:90;background:rgba(0,0,0,0.5);display:none;}
+.kxp-more-backdrop.show{display:block;}
+.kxp-more-menu{
+  position:absolute;left:0;right:0;bottom:0;z-index:100;background:#14141c;border-radius:20px 20px 0 0;
+  padding:10px 18px calc(20px + var(--safe-bottom));transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);
+  max-height:70vh;overflow-y:auto;
+}
+.kxp-more-menu.show{transform:translateY(0);}
+.kxp-more-handle{width:38px;height:4px;border-radius:4px;background:rgba(255,255,255,0.2);margin:4px auto 14px;}
+.kxp-more-row{display:flex;align-items:center;gap:12px;padding:13px 6px;color:#fff;font-size:14px;font-weight:600;border-bottom:1px solid rgba(255,255,255,0.06);}
+.kxp-more-row i{width:20px;font-size:16px;color:var(--text-dim,#a8a8bb);text-align:center;}
+.kxp-more-row.active i{color:var(--live,#ff2d55);}
+.kxp-more-title{font-size:10.5px;color:var(--text-faint,#6f6f85);padding:14px 6px 6px;font-weight:700;text-transform:uppercase;}
+.kxp-more-channels{display:flex;flex-direction:column;gap:6px;}
+.kxp-chan-row{display:flex;align-items:center;gap:10px;padding:11px 10px;border-radius:12px;background:rgba(255,255,255,0.05);color:var(--text-dim,#a8a8bb);font-size:13px;font-weight:700;}
+.kxp-chan-row img{width:20px;height:20px;border-radius:50%;object-fit:cover;}
+.kxp-chan-row.active{background:var(--grad-primary,linear-gradient(135deg,#7b2ff7,#a742ff));color:#fff;}
+
+/* ---- Channel card: slightly smaller + subtle premium glow ---- */
+.channel-card{
+  padding:12px;
+  box-shadow:0 0 0 1px rgba(167,102,255,0.06), 0 6px 18px rgba(123,47,247,0.10);
+}
+.channel-card:active{box-shadow:0 0 0 1px rgba(167,102,255,0.18), 0 8px 22px rgba(123,47,247,0.22);}
+.ch-logo-wrap{margin-bottom:8px;}
+.ch-name{font-size:13px;}
+</style>
+
+<!-- =========================================================
+     PWA — MANIFEST + ICONS + META (additive only, no existing
+     UI/logic touched). Manifest is generated as a data URI at
+     load time so the whole app still ships as one HTML file.
+========================================================= -->
+<link rel="icon" type="image/png" sizes="192x192" href="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<link rel="shortcut icon" href="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<link rel="apple-touch-icon" sizes="180x180" href="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<link rel="apple-touch-icon" sizes="192x192" href="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<link rel="apple-touch-icon" sizes="512x512" href="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="KIXO TV">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="msapplication-TileColor" content="#000000">
+<meta name="msapplication-TileImage" content="https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3">
+<script>
+(function(){
+  var ICON = "https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3";
+  var manifest = {
+    id: "kixo-tv-app",
+    name: "KIXO TV",
+    short_name: "KIXO TV",
+    description: "Premium Live TV Streaming Platform",
+    start_url: ".",
+    scope: ".",
+    display: "standalone",
+    display_override: ["standalone", "fullscreen", "minimal-ui"],
+    orientation: "any",
+    theme_color: "#000000",
+    background_color: "#000000",
+    categories: ["entertainment", "video"],
+    prefer_related_applications: false,
+    icons: [
+      { src: ICON, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: ICON, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: ICON, sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: ICON, sizes: "512x512", type: "image/png", purpose: "maskable" }
+    ],
+    shortcuts: [
+      { name: "Live TV", short_name: "Live TV", url: ".", icons: [{ src: ICON, sizes: "192x192" }] }
+    ]
+  };
+  var blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+  var link = document.createElement("link");
+  link.rel = "manifest";
+  link.href = URL.createObjectURL(blob);
+  document.head.appendChild(link);
+})();
+</script>
+
+<style>
+/* =========================================================
+   PWA — INSTALL BUTTON / UPDATE BANNER / OFFLINE SCREEN
+   Purely additive UI, all hidden by default, never alters
+   any existing page/layout/component.
+========================================================= */
+#pwaInstallBtn{
+  position:fixed; right:16px; bottom:calc(92px + var(--safe-bottom,0px)); z-index:9500;
+  display:none; align-items:center; gap:8px;
+  padding:12px 16px; border-radius:50px;
+  background:var(--grad-primary,linear-gradient(135deg,#7b2ff7,#a742ff));
+  color:#fff; font-weight:700; font-size:13px;
+  box-shadow:0 10px 28px rgba(123,47,247,0.5);
+  transition:transform .2s ease, opacity .2s ease;
+}
+#pwaInstallBtn.show{display:flex;}
+#pwaInstallBtn:active{transform:scale(0.94);}
+#pwaInstallBtn i{font-size:15px;}
+
+#pwaUpdateBanner{
+  position:fixed; left:50%; top:calc(10px + var(--safe-top,0px)); z-index:9600;
+  transform:translate(-50%,-140%); width:min(92vw,420px);
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:12px 14px; border-radius:14px;
+  background:rgba(18,18,29,0.96); border:1px solid rgba(255,255,255,0.12);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+  box-shadow:0 12px 30px rgba(0,0,0,0.5);
+  transition:transform .35s cubic-bezier(.4,0,.2,1);
+  color:#f4f4f8; font-size:13px;
+}
+#pwaUpdateBanner.show{transform:translate(-50%,0);}
+#pwaUpdateBanner .pwa-update-text{display:flex; align-items:center; gap:8px; font-weight:600;}
+#pwaUpdateBanner button{
+  padding:7px 14px; border-radius:20px; font-size:12.5px; font-weight:700;
+  background:var(--grad-primary,linear-gradient(135deg,#7b2ff7,#a742ff)); color:#fff; flex-shrink:0;
+}
+#pwaUpdateBanner button:active{transform:scale(0.94);}
+
+#pwaOfflineScreen{
+  position:fixed; inset:0; z-index:9800; background:#000;
+  display:none; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+  text-align:center; padding:24px; color:#f4f4f8;
+}
+#pwaOfflineScreen.show{display:flex;}
+#pwaOfflineScreen .pwa-offline-icon{
+  width:78px; height:78px; border-radius:24px;
+  background:var(--grad-primary,linear-gradient(135deg,#7b2ff7,#a742ff));
+  display:flex; align-items:center; justify-content:center; font-size:32px; color:#fff;
+  box-shadow:0 0 50px rgba(123,47,247,0.5);
+}
+#pwaOfflineScreen h3{margin:0; font-size:19px; font-weight:800;}
+#pwaOfflineScreen p{margin:0; font-size:13px; color:var(--text-dim,#a8a8bb); max-width:280px;}
+#pwaOfflineScreen .pwa-offline-status{font-size:12px; color:var(--text-faint,#6f6f85);}
+</style>
+
+<style>
+/* =========================================================
+   KIXO TV — PREMIUM UI/UX POLISH PASS
+   Additive/overriding styles only. No markup, Firebase, auth,
+   admin panel, database, movie/series/live-TV/search logic,
+   categories structure, banner system, settings or favorites
+   behaviour is touched — visual layer only.
+========================================================= */
+
+/* ---- 2 & 3. Compact channel card (3-per-row) + softer logo glow (Toffee-style) ---- */
+.channel-grid{grid-template-columns:repeat(3,1fr);gap:8px;}
+.channel-card{
+  padding:8px;
+  border-radius:16px;
+  box-shadow:0 0 0 1px rgba(167,102,255,0.05), 0 4px 14px rgba(123,47,247,0.08);
+  transition:transform .18s cubic-bezier(.4,0,.2,1), border-color .18s ease, box-shadow .18s ease;
+}
+.channel-card::before{width:70px;height:70px;background:radial-gradient(circle, rgba(123,47,247,0.12), transparent 70%);}
+.ch-top{margin-bottom:5px;}
+.ch-badges{gap:3px;}
+.ch-logo-wrap{
+  aspect-ratio:16/10;
+  border-radius:9px;
+  margin-bottom:5px;
+}
+.ch-logo-wrap img{padding:5px;}
+.ch-name{font-size:11px;margin:0 0 2px;}
+.ch-desc{font-size:9px;}
+.badge{padding:2px 4.5px;font-size:7.5px;border-radius:5px;}
+.fav-btn{font-size:12px;}
+.ch-status{width:7px;height:7px;top:11px;right:11px;}
+
+/* ---- 4. Premium LIVE badge — minimal, red pulse ---- */
+.badge-live i{
+  font-size:5px;border-radius:50%;animation:liveDotPulse 1.4s ease-out infinite;
+}
+@keyframes liveDotPulse{
+  0%{box-shadow:0 0 0 0 rgba(255,255,255,0.55);}
+  70%{box-shadow:0 0 0 5px rgba(255,255,255,0);}
+  100%{box-shadow:0 0 0 0 rgba(255,255,255,0);}
+}
+
+/* ---- 5. Smoother, smaller player controls ---- */
+.player-play-btn{width:56px;height:56px;font-size:22px;transition:transform .15s ease, background .15s ease;}
+.player-play-btn:active{transform:scale(0.9);background:rgba(255,255,255,0.24);}
+.player-module.mode-inline .player-play-btn{width:46px;height:46px;font-size:18px;}
+.player-icon-btn{transition:transform .15s ease, background .15s ease;}
+.player-icon-btn:active{transform:scale(0.88);background:rgba(255,255,255,0.22);}
+.player-overlay{transition:opacity .22s cubic-bezier(.4,0,.2,1);}
+
+/* ---- 6. Compact, smoother category buttons ---- */
+.cat-scroll{gap:12px;}
+.cat-item{width:68px;}
+.cat-thumb{
+  width:58px;height:58px;border-radius:18px;
+  transition:transform .18s cubic-bezier(.4,0,.2,1), background .25s ease;
+}
+.cat-item.active .cat-thumb{box-shadow:0 4px 14px rgba(123,47,247,0.35);}
+.cat-name{transition:color .2s ease;}
+
+/* ---- 7. Softer loading experience (less black-flash, smooth fade) ---- */
+.player-loading{
+  display:flex;opacity:1;transition:opacity .2s ease;background:rgba(8,8,14,0.55);
+  backdrop-filter:blur(4px);
+}
+.player-loading.hide{display:flex;opacity:0;pointer-events:none;}
+
+/* ---- 8. Smooth, high-fps scrolling everywhere ---- */
+html{scroll-behavior:smooth;}
+#homeChannelSections,.cat-scroll,#page-home.active #homeChannelSections{
+  -webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;
+}
+.cat-scroll{-webkit-overflow-scrolling:touch;}
+.channel-grid,.cat-scroll,#homeChannelSections{will-change:transform;}
+
+/* ---- 9. Premium micro-animations ---- */
+.channel-card:active{transform:scale(0.965);}
+.nav-item{transition:color .2s ease, transform .15s ease;}
+.nav-item:active{transform:scale(0.92);}
+.icon-btn{transition:transform .18s cubic-bezier(.4,0,.2,1), background .18s ease;}
+.cat-item:active .cat-thumb{transform:scale(0.9);}
+.see-all{transition:opacity .15s ease;}
+.see-all:active{opacity:0.6;}
+
+/* ---- 10. Performance hints — cheap GPU-friendly compositing ---- */
+.channel-card,.cat-thumb,.player-play-btn,.player-icon-btn,.nav-item,.icon-btn,.banner-slide img{
+  backface-visibility:hidden;-webkit-backface-visibility:hidden;
+}
+.bottom-nav{will-change:transform;}
+</style>
+</head>
+<body>
+
+<!-- =========================================================
+     PWA — INSTALL BUTTON / UPDATE BANNER / OFFLINE SCREEN
+     Additive elements only, hidden by default via CSS above.
+========================================================= -->
+<button id="pwaInstallBtn" type="button" onclick="pwaInstallApp()">
+  <i class="fa-solid fa-download"></i><span>Install App</span>
+</button>
+
+<div id="pwaUpdateBanner">
+  <div class="pwa-update-text"><i class="fa-solid fa-rotate"></i><span>New update available</span></div>
+  <button type="button" onclick="pwaApplyUpdate()">Update</button>
+</div>
+
+<div id="pwaOfflineScreen">
+  <div class="pwa-offline-icon"><i class="fa-solid fa-wifi" style="opacity:.5"></i></div>
+  <h3>You're Offline</h3>
+  <p>Please check your internet connection. KIXO TV will reconnect automatically once you're back online.</p>
+  <div class="pwa-offline-status" id="pwaOfflineStatus">Waiting for connection…</div>
+</div>
+
+<!-- ============ KIXO TV BRAND LOGO (DEFS — reused via <use>) ============ -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="kixoMarkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#f3e9ff"/>
+      <stop offset="100%" stop-color="#c9fff5"/>
+    </linearGradient>
+    <linearGradient id="kixoPlayGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f2d1"/>
+      <stop offset="100%" stop-color="#00a8ff"/>
+    </linearGradient>
+    <filter id="kixoNeonGlow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="2.6" result="glowBlur"/>
+      <feMerge>
+        <feMergeNode in="glowBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <!-- Premium KIXO TV monogram: an angular "K" fused with a streaming play-mark -->
+    <symbol id="kixoLogoMark" viewBox="0 0 100 100">
+      <g filter="url(#kixoNeonGlow)">
+        <path d="M28,20 L28,80 L40,80 L40,55 L60,80 L76,80 L52,49.5 L74,20 L59,20 L40,44 L40,20 Z" fill="url(#kixoMarkGrad)"/>
+        <path d="M76,58 L92,67.5 L76,77 Z" fill="url(#kixoPlayGrad)"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- ============ SPLASH SCREEN ============ -->
+<div id="splash">
+  <div class="splash-bg-img" id="splashBgImg" style="display:none;"></div>
+  <div class="splash-logo" id="splashLogo"><img src="https://res.cloudinary.com/phyx1edd/image/upload/v1784334258/remove_bg_jwehpd.png" alt="Kixo TV" style="width:100%;height:100%;object-fit:contain;padding:14px;box-sizing:border-box;" onerror="this.onerror=null;this.parentElement.innerHTML='<svg viewBox=&quot;0 0 100 100&quot; style=&quot;width:100%;height:100%;padding:16px;box-sizing:border-box;&quot; aria-label=&quot;Kixo TV&quot;><use href=&quot;#kixoLogoMark&quot;></use></svg>';"></div>
+  <div class="splash-title" id="splashTitle">KIXO <span style="color:var(--accent)">TV</span></div>
+  <div class="splash-sub" id="splashSub">Premium Live TV Streaming</div>
+  <div class="splash-loader" id="splashLoader"><div class="splash-loader-bar" id="splashLoaderBar"></div></div>
+</div>
+
+<!-- ============ MAIN APP ============ -->
+<div id="app">
+
+  <!-- ===================== HOME PAGE ===================== -->
+  <section class="page active" id="page-home">
+    <div class="top-header">
+      <div class="header-glass-card">
+        <div class="brand">
+          <div class="brand-icon" id="headerBrandIcon"><img src="https://res.cloudinary.com/phyx1edd/image/upload/v1784334258/remove_bg_jwehpd.png" alt="Kixo TV" style="width:100%;height:100%;object-fit:contain;padding:3px;box-sizing:border-box;" onerror="this.onerror=null;this.parentElement.innerHTML='<svg viewBox=&quot;0 0 100 100&quot; aria-label=&quot;Kixo TV&quot;><use href=&quot;#kixoLogoMark&quot;></use></svg>';"></div>
+          <div id="headerBrandText">KIXO<span class="brand-sub">TV</span></div>
+        </div>
+        <div class="header-actions">
+          <button class="icon-btn" onclick="goToPage('search')"><i class="fa-solid fa-search"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sticky-top-group" id="stickyTopGroup">
+      <div class="banner-wrap" id="bannerWrap">
+        <div class="banner-slider" id="bannerSlider" style="display:none;">
+          <div class="banner-track" id="bannerTrack"></div>
+          <div class="banner-dots" id="bannerDots"></div>
+        </div>
+        <div class="skeleton sk-banner" id="bannerSkeleton"></div>
+      </div>
+
+      <div class="home-player-wrap" id="homePlayerWrap"></div>
+
+      <div class="news-ticker" id="newsTicker" style="display:none;">
+        <div class="news-tag">News</div>
+        <div class="news-scroll"><div class="news-scroll-track" id="newsScrollTrack"></div></div>
+        <div class="news-vol" id="newsVolBtn"><i class="fa-solid fa-volume-high"></i></div>
+      </div>
+
+      <div class="section" style="padding-bottom:14px;">
+        <div class="section-head">
+          <div class="section-title">Categories</div>
+        </div>
+        <div class="cat-scroll" id="catScroll">
+          <div class="skeleton sk-card" style="width:66px;height:66px;border-radius:20px;flex-shrink:0;"></div>
+          <div class="skeleton sk-card" style="width:66px;height:66px;border-radius:20px;flex-shrink:0;"></div>
+          <div class="skeleton sk-card" style="width:66px;height:66px;border-radius:20px;flex-shrink:0;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="homeChannelSections"></div>
+  </section>
+
+  <!-- ===================== LIVE EVENTS PAGE (Cricket & Football) ===================== -->
+  <section class="page" id="page-liveevents">
+    <div class="top-header">
+      <div class="section-title" style="font-size:19px;font-weight:800;">Live Events</div>
+    </div>
+    <div class="le-player-wrap" id="lePlayerWrap"></div>
+    <div class="le-body" id="leBody">
+      <div class="skeleton le-skel-card"></div>
+      <div class="skeleton le-skel-card"></div>
+    </div>
+  </section>
+
+  <!-- ===================== SEARCH PAGE ===================== -->
+  <section class="page" id="page-search">
+    <div class="search-header">
+      <button class="icon-btn" onclick="goToPage('home')"><i class="fa-solid fa-arrow-left"></i></button>
+      <div class="search-box">
+        <i class="fa-solid fa-search" style="color:var(--text-faint);"></i>
+        <input type="text" id="searchInput" placeholder="Search channel, category..." oninput="onSearchInput()">
+      </div>
+    </div>
+    <div id="popularSearchWrap" style="padding:6px 18px 14px;">
+      <div class="section-title" style="margin-bottom:12px;font-size:15px;">Popular Search</div>
+      <div class="chip-row" id="popularChips"></div>
+    </div>
+    <div style="padding:0 18px 8px;">
+      <div class="section-title" style="font-size:15px;">All Channels</div>
+    </div>
+    <div class="search-list" id="searchList"></div>
+  </section>
+
+  <!-- ===================== FAVORITE PAGE ===================== -->
+  <section class="page" id="page-favorite">
+    <div class="top-header">
+      <div class="section-title" style="font-size:19px;font-weight:800;">Favorites</div>
+    </div>
+    <div class="search-list" id="favoriteList" style="padding-top:6px;"></div>
+  </section>
+
+  <!-- ===================== SETTINGS PAGE ===================== -->
+  <section class="page" id="page-settings">
+    <div class="top-header" style="padding-bottom:0;">
+      <div class="section-title" style="font-size:19px;font-weight:800;">Settings</div>
+    </div>
+    <div class="profile-card">
+      <div class="profile-avatar" id="settingsLogoAvatar"><img src="https://res.cloudinary.com/phyx1edd/image/upload/v1784334258/remove_bg_jwehpd.png" alt="Kixo TV" style="width:100%;height:100%;object-fit:contain;padding:4px;box-sizing:border-box;" onerror="this.onerror=null;this.parentElement.innerHTML='<svg viewBox=&quot;0 0 100 100&quot; aria-label=&quot;Kixo TV&quot;><use href=&quot;#kixoLogoMark&quot;></use></svg>';"></div>
+      <div>
+        <div class="profile-name">Kixo TV User</div>
+        <div class="profile-role"><i class="fa-solid fa-crown" style="font-size:11px;"></i> Free Member</div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">Playback</div>
+      <div class="settings-list">
+        <div class="settings-item">
+          <div class="si-icon"><i class="fa-solid fa-tv"></i></div>
+          <div class="si-label">Default Video Quality</div>
+          <div class="si-value" id="setQualityVal">Auto</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item">
+          <div class="si-icon"><i class="fa-solid fa-gauge-high"></i></div>
+          <div class="si-label">Default Playback Speed</div>
+          <div class="si-value" id="setSpeedVal">1.0x</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="toggleSetting('fullscreen')">
+          <div class="si-icon"><i class="fa-solid fa-expand"></i></div>
+          <div class="si-label">Play in Fullscreen</div>
+          <div class="toggle" id="toggle-fullscreen"><div class="toggle-knob"></div></div>
+        </div>
+        <div class="settings-item" onclick="toggleSetting('keepscreen')">
+          <div class="si-icon"><i class="fa-solid fa-lightbulb"></i></div>
+          <div class="si-label">Keep Screen On</div>
+          <div class="toggle" id="toggle-keepscreen"><div class="toggle-knob"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">Others</div>
+      <div class="settings-list">
+        <div class="settings-item" onclick="openDescriptionPage('privacyPolicy','Privacy Policy')">
+          <div class="si-icon"><i class="fa-solid fa-shield-halved"></i></div>
+          <div class="si-label">Privacy Policy</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="openDescriptionPage('aboutApp','About App')">
+          <div class="si-icon"><i class="fa-solid fa-circle-info"></i></div>
+          <div class="si-label">About App</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="openDescriptionPage('appFeatures','App Features')">
+          <div class="si-icon"><i class="fa-solid fa-list-check"></i></div>
+          <div class="si-label">App Features</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="shareApp()">
+          <div class="si-icon"><i class="fa-solid fa-share-nodes"></i></div>
+          <div class="si-label">Share App</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="openDescriptionPage('checkUpdate','Check Update')">
+          <div class="si-icon"><i class="fa-solid fa-arrows-rotate"></i></div>
+          <div class="si-label">Check Update</div>
+          <div class="si-value" id="checkUpdateVersionVal">v1.0.0</div>
+        </div>
+        <div class="settings-item" onclick="clearCache()">
+          <div class="si-icon"><i class="fa-solid fa-broom"></i></div>
+          <div class="si-label">Clear Cache</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+        <div class="settings-item" onclick="openSupportEmail()">
+          <div class="si-icon"><i class="fa-solid fa-envelope-open-text"></i></div>
+          <div class="si-label">Support Email</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">Developer</div>
+      <div class="settings-list">
+        <div class="settings-item" onclick="openDescriptionPage('developerInfo','Developer')">
+          <div class="si-icon"><i class="fa-solid fa-code"></i></div>
+          <div class="si-label">Developer</div>
+          <i class="fa-solid fa-chevron-right si-chevron"></i>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-version" id="appVersionFooter">Kixo TV v1.0.0</div>
+  </section>
+
+</div>
+
+<!-- ===================== BOTTOM NAV ===================== -->
+<div class="bottom-nav" id="bottomNav">
+  <div class="nav-item active" data-nav="home" onclick="goToPage('home')"><i class="fa-solid fa-house"></i>Home</div>
+  <div class="nav-item" data-nav="liveevents" onclick="goToPage('liveevents')"><i class="fa-solid fa-satellite-dish"></i>Live Events</div>
+  <div class="nav-item" data-nav="favorite" onclick="goToPage('favorite')"><i class="fa-solid fa-heart"></i>Favorite</div>
+  <div class="nav-item" data-nav="settings" onclick="goToPage('settings')"><i class="fa-solid fa-gear"></i>Settings</div>
+</div>
+
+<!-- ===================== DESCRIPTION OVERLAY PAGE (Privacy/About/Features/Developer — Admin Panel controlled) ===================== -->
+<div id="descriptionPage">
+  <div class="desc-header">
+    <button class="icon-btn" onclick="closeDescriptionPage()"><i class="fa-solid fa-arrow-left"></i></button>
+    <div class="desc-title" id="descTitle">Title</div>
+  </div>
+  <div class="desc-body">
+    <div class="desc-card" id="descContent"></div>
+  </div>
+</div>
+
+<!-- ===================== PLAYER MODULE (starts inline on Home; reparented into #playerPage for fullscreen) ===================== -->
+<div id="playerPage"></div>
+<!-- Fullscreen mount point for the Live Event player (mirrors #playerPage) -->
+<div id="lePlayerFullscreenPage"></div>
+
+<template id="playerModuleTemplate">
+  <div class="player-module mode-inline video-fit-contain" id="playerModule">
+    <video id="videoEl" playsinline webkit-playsinline></video>
+
+    <div class="brightness-overlay" id="brightnessOverlay"></div>
+
+    <div class="player-loading hide" id="playerLoading"><div class="spinner"></div></div>
+
+    <div class="player-error" id="playerError">
+      <i class="fa-solid fa-triangle-exclamation" style="font-size:32px;color:var(--live);"></i>
+      <div>Unable to load stream. Please check your connection.</div>
+      <button class="retry-btn" onclick="retryStream()">Retry</button>
+    </div>
+
+    <div class="player-resume-overlay" id="playerResumeOverlay" onclick="resumeHomeStream()">
+      <button type="button"><i class="fa-solid fa-play"></i></button>
+    </div>
+
+    <div class="player-lock-screen" id="playerLockScreen">
+      <button class="unlock-btn" onclick="toggleLock(false)"><i class="fa-solid fa-lock"></i></button>
+    </div>
+
+    <div class="seek-indicator left" id="seekLeft"><i class="fa-solid fa-backward"></i>10s</div>
+    <div class="seek-indicator right" id="seekRight"><i class="fa-solid fa-forward"></i>10s</div>
+
+    <div class="gesture-indicator" id="gestureIndicator">
+      <i class="fa-solid fa-volume-high" id="gestureIcon"></i>
+      <div class="gesture-bar"><div class="gesture-bar-fill" id="gestureBarFill"></div></div>
+      <span id="gestureValue">70%</span>
+    </div>
+
+    <div class="player-overlay" id="playerOverlay">
+      <div class="player-top-bar">
+        <div class="player-top-left">
+          <button class="player-back full-only" onclick="collapseToInline()"><i class="fa-solid fa-arrow-left"></i></button>
+          <div class="player-title-block">
+            <div class="player-live-badge" id="playerLiveBadge"><i class="fa-solid fa-circle" style="font-size:6px;"></i> LIVE</div>
+            <h3 id="playerChannelName">Channel</h3>
+          </div>
+        </div>
+        <div class="player-top-right">
+          <button class="player-icon-btn" onclick="toggleFavFromPlayer()" id="playerFavBtn"><i class="fa-regular fa-heart"></i></button>
+          <button class="player-icon-btn full-only" onclick="togglePip()"><i class="fa-solid fa-clone"></i></button>
+          <button class="player-icon-btn full-only" onclick="toggleLock(true)"><i class="fa-solid fa-unlock"></i></button>
+          <button class="player-icon-btn inline-only" onclick="expandToFullscreen()"><i class="fa-solid fa-expand"></i></button>
+          <button class="player-icon-btn inline-only" onclick="closeInlinePlayer()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+
+      <div class="player-center-controls">
+        <button class="player-chan-btn" onclick="switchChannel(-1)" aria-label="Previous channel"><i class="fa-solid fa-backward-step"></i></button>
+        <button onclick="seek(-10)"><i class="fa-solid fa-rotate-left"></i></button>
+        <button class="player-play-btn" id="playPauseBtn" onclick="togglePlay()"><i class="fa-solid fa-pause"></i></button>
+        <button onclick="seek(10)"><i class="fa-solid fa-rotate-right"></i></button>
+        <button class="player-chan-btn" onclick="switchChannel(1)" aria-label="Next channel"><i class="fa-solid fa-forward-step"></i></button>
+      </div>
+
+      <div class="player-bottom">
+        <div class="progress-row">
+          <span class="live-dot-badge" id="liveDotBadge"><i class="fa-solid fa-circle" style="font-size:7px;"></i> LIVE</span>
+          <span class="time-txt" id="currentTimeTxt" style="display:none;">00:00</span>
+          <div class="progress-bar" id="progressBar" onclick="seekToClick(event)">
+            <div class="progress-fill" id="progressFill"></div>
+            <div class="progress-dot" id="progressDot"></div>
+          </div>
+          <span class="time-txt" id="durationTxt" style="display:none;">00:00</span>
+        </div>
+        <div class="player-tools">
+          <div class="tool-btn" onclick="openMenu('quality')"><i class="fa-solid fa-sliders"></i>Quality</div>
+          <div class="tool-btn" onclick="openMenu('speed')"><i class="fa-solid fa-gauge-high"></i>Speed</div>
+          <div class="tool-btn" onclick="openMenu('fit')"><i class="fa-solid fa-arrows-left-right"></i>Aspect</div>
+          <div class="tool-btn" onclick="rotateOrientation()"><i class="fa-solid fa-rotate"></i>Rotate</div>
+          <div class="tool-btn" onclick="toggleFullscreen()"><i class="fa-solid fa-expand"></i>Full</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="player-menu" id="menuQuality">
+      <div class="player-menu-title">Quality</div>
+      <div id="qualityOptions"></div>
+    </div>
+    <div class="player-menu" id="menuSpeed">
+      <div class="player-menu-title">Speed</div>
+      <div id="speedOptions"></div>
+    </div>
+    <div class="player-menu" id="menuFit">
+      <div class="player-menu-title">Aspect</div>
+      <div class="player-menu-item" onclick="setFit('contain')" data-fit="contain">Fit Screen</div>
+      <div class="player-menu-item" onclick="setFit('cover')" data-fit="cover">Fill Screen</div>
+      <div class="player-menu-item" onclick="setFit('fill')" data-fit="fill">Stretch</div>
+    </div>
+  </div>
+</template>
+
+
+<!-- ===================== KIXO PREMIUM LIVE EVENT PLAYER (Live Events only — independent overlay) ===================== -->
+<div id="lmpOverlay">
+  <div class="kxp-stage" id="kxpStage">
+    <video id="kxpVideo" class="kxp-video" playsinline webkit-playsinline></video>
+
+    <!-- brightness (left) / volume (right) gesture sliders -->
+    <div class="kxp-side kxp-side-left" id="kxpBrightWrap">
+      <i class="fa-solid fa-sun"></i>
+      <div class="kxp-slider-track"><div class="kxp-slider-fill" id="kxpBrightFill"></div><div class="kxp-slider-thumb" id="kxpBrightThumb"></div></div>
+    </div>
+    <div class="kxp-side kxp-side-right" id="kxpVolWrap">
+      <i class="fa-solid fa-volume-high" id="kxpVolIcon"></i>
+      <div class="kxp-slider-track"><div class="kxp-slider-fill" id="kxpVolFill"></div><div class="kxp-slider-thumb" id="kxpVolThumb"></div></div>
+    </div>
+
+    <div class="kxp-gesture-bubble" id="kxpGestureBubble"><i class="fa-solid fa-sun" id="kxpBubbleIcon"></i><span id="kxpBubbleValue">100%</span></div>
+
+    <div class="kxp-seek-flash kxp-seek-left" id="kxpFlashLeft"><i class="fa-solid fa-rotate-left"></i><span>10s</span></div>
+    <div class="kxp-seek-flash kxp-seek-right" id="kxpFlashRight"><i class="fa-solid fa-rotate-right"></i><span>10s</span></div>
+
+    <div class="kxp-speed-badge" id="kxpSpeedBadge"><i class="fa-solid fa-forward"></i><span>2x Speed</span></div>
+
+    <div class="kxp-overlay" id="kxpOverlayUI">
+      <div class="kxp-top">
+        <button class="kxp-round-btn" onclick="closeMatchPlayer()"><i class="fa-solid fa-xmark"></i></button>
+        <div class="kxp-top-title">
+          <div class="kxp-live-badge" id="lmpLiveBadge"><i class="fa-solid fa-circle"></i> LIVE</div>
+          <div class="kxp-match-name" id="lmpMatchName">Match</div>
+        </div>
+        <button class="kxp-round-btn" id="lmpFavBtn" onclick="toggleMatchFavoriteFromPlayer()" title="Add to Favorites"><i class="fa-regular fa-heart"></i></button>
+        <button class="kxp-round-btn" id="lmpRemindBtn" onclick="toggleReminderFromPlayer()" title="Set Reminder"><i class="fa-regular fa-bell"></i></button>
+      </div>
+
+      <div class="kxp-center-controls">
+        <button class="kxp-center-btn" onclick="kxpSeekBy(-10)"><i class="fa-solid fa-rotate-left"></i><span>10</span></button>
+        <button class="kxp-play-btn" id="kxpPlayBtn" onclick="kxpTogglePlay()"><i class="fa-solid fa-pause"></i></button>
+        <button class="kxp-center-btn" onclick="kxpSeekBy(10)"><i class="fa-solid fa-rotate-right"></i><span>10</span></button>
+      </div>
+
+      <div class="kxp-bottom">
+        <div class="kxp-progress-row">
+          <span class="kxp-time" id="kxpTimeCurrent">00:00</span>
+          <div class="kxp-progress-track" id="kxpProgressTrack">
+            <div class="kxp-progress-fill" id="kxpProgressFill"></div>
+            <div class="kxp-progress-thumb" id="kxpProgressThumb"></div>
+          </div>
+          <span class="kxp-time" id="kxpTimeDuration">LIVE</span>
+          <button class="kxp-fs-btn" id="kxpAspectBtn" onclick="kxpOpenAspectMenu()" title="Aspect Ratio"><i class="fa-solid fa-crop-simple"></i></button>
+          <button class="kxp-fs-btn" onclick="lmpToggleFullscreen()"><i class="fa-solid fa-expand"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="kxp-loading" id="lmpLoading"><div class="kxp-spinner"></div><div class="kxp-loading-text">Loading stream…</div></div>
+    <div class="kxp-buffering" id="kxpBuffering"><div class="kxp-spinner small"></div></div>
+
+    <div class="kxp-error" id="lmpError">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      <div id="lmpErrorText">Unable to load this channel.</div>
+      <button class="kxp-retry-btn" onclick="lmpManualRetry()">Retry</button>
+    </div>
+
+    <div class="player-resume-overlay" id="lmpResumeOverlay" onclick="resumeLiveEventStream()">
+      <button type="button"><i class="fa-solid fa-play"></i></button>
+    </div>
+  </div>
+
+  <div class="kxp-more-backdrop" id="kxpAspectBackdrop" onclick="kxpCloseAspectMenu()"></div>
+  <div class="kxp-more-menu" id="kxpAspectMenu">
+    <div class="kxp-more-handle"></div>
+    <div class="kxp-more-title" style="padding-top:0;">Aspect Ratio</div>
+    <div class="kxp-more-row active" onclick="kxpSetFit('contain')" data-kxp-fit="contain"><i class="fa-solid fa-compress"></i><span>Fit Screen</span></div>
+    <div class="kxp-more-row" onclick="kxpSetFit('cover')" data-kxp-fit="cover"><i class="fa-solid fa-expand"></i><span>Fill Screen</span></div>
+    <div class="kxp-more-row" onclick="kxpSetFit('fill')" data-kxp-fit="fill"><i class="fa-solid fa-up-right-and-down-left-from-center"></i><span>Stretch</span></div>
+  </div>
+  <div id="lmpChannels" style="display:none;"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   FIREBASE INITIALIZATION (Kixo TV project — mandatory config)
+========================================================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyDpQz9Mwwyxcpl0PBdxOxK1aW0BRFYMna0",
+  authDomain: "kixo-tv-21ecb.firebaseapp.com",
+  databaseURL: "https://kixo-tv-21ecb-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "kixo-tv-21ecb",
+  storageBucket: "kixo-tv-21ecb.firebasestorage.app",
+  messagingSenderId: "259148290623",
+  appId: "1:259148290623:web:2934c863bf90e18654368a"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const auth = firebase.auth();
+let currentUid = null;
+
+// Anonymous auth so favorites & future user-specific admin features can sync per device
+auth.signInAnonymously().catch(err=>console.warn('Auth error (favorites will use local storage only):', err.message));
+auth.onAuthStateChanged(user=>{
+  if(user){ currentUid = user.uid; loadFavoritesFromCloud(); }
+});
+
+/* =========================================================
+   GLOBAL STATE
+========================================================= */
+let banners = [];
+let breakingNews = [];
+let categories = [];
+let channels = [];
+let favorites = JSON.parse(localStorage.getItem('kixo_favorites') || '[]');
+let activeCategory = 'all';
+let bannerIndex = 0;
+let bannerTimer = null;
+let dataLoadedFlags = {banners:false, news:false, categories:false, channels:false, appInfo:false};
+
+/* =========================================================
+   SPLASH HANDLING
+========================================================= */
+let splashMinDurationMs = 0;
+let splashStartTime = Date.now();
+function hideSplash(){
+  const elapsed = Date.now() - splashStartTime;
+  const wait = Math.max(0, splashMinDurationMs - elapsed);
+  setTimeout(()=>document.getElementById('splash').classList.add('hide'), wait + 400);
+}
+function checkAllLoaded(){
+  if(Object.values(dataLoadedFlags).every(v=>v===true)) hideSplash();
+}
+setTimeout(()=>document.getElementById('splash').classList.add('hide'), 6000); // safety fallback
+
+/* =========================================================
+   REALTIME DATABASE LISTENERS  (Admin-Panel-ready structure)
+   /banners/{id}      {imageUrl,title,description,buttonText,order,visible}
+   /breakingNews/{id} {text,order,visible}
+   /categories/{id}   {name,imageUrl,order,visible}
+   /channels/{id}     {name,logoUrl,streamUrl,description,categoryId,hd,live,status,order,visible}
+========================================================= */
+db.ref('banners').on('value', snap=>{
+  banners = snapToSortedArray(snap);
+  renderBanners();
+  dataLoadedFlags.banners = true; checkAllLoaded();
+});
+
+db.ref('breakingNews').on('value', snap=>{
+  breakingNews = snapToSortedArray(snap);
+  renderNews();
+  dataLoadedFlags.news = true; checkAllLoaded();
+});
+
+db.ref('categories').on('value', snap=>{
+  categories = snapToSortedArray(snap);
+  renderCategories();
+  renderHomeChannels();
+  dataLoadedFlags.categories = true; checkAllLoaded();
+});
+
+db.ref('channels').on('value', snap=>{
+  channels = snapToSortedArray(snap);
+  renderHomeChannels();
+  renderSearchList();
+  renderFavorites();
+  dataLoadedFlags.channels = true; checkAllLoaded();
+});
+
+/* Admin-Panel-controlled content — all keyed under /appInfo:
+   /appInfo/privacyPolicy | aboutApp | appFeatures = {description:"..."}
+   /appInfo/developerInfo = {description, name, photoUrl, logoUrl, facebook, youtube, website, whatsapp, email}
+   /appInfo/shareApp      = {link}
+   /appInfo/checkUpdate   = {latestVersion, updateTitle, updateDescription, downloadUrl, buttonText}
+   /appInfo/splashScreen  = {logoUrl, appName, tagline, backgroundUrl, animationStyle, loadingDuration, showLoadingBar, loadingBarColor, enabled}
+   /appInfo/branding      = {logoUrl, appName, appTagline, developerName, headerLogo, settingsLogo}
+   Updates live — if a page is open when Admin changes it, the visible content refreshes instantly. */
+let appInfoData = {};
+let appInfoLoadedOnce = false;
+db.ref('appInfo').on('value', snap=>{
+  appInfoData = snap.val() || {};
+  applyBranding();
+  applySplashScreen();
+  if(currentDescKey) renderDescriptionContent(currentDescKey);
+  if(!appInfoLoadedOnce){ appInfoLoadedOnce = true; dataLoadedFlags.appInfo = true; checkAllLoaded(); }
+});
+
+const APP_VERSION = '1.0.0';
+/* Official KIXO TV logo — used as the default splash/header/settings logo (unless Admin
+   overrides via /appInfo/branding or /appInfo/splashScreen) AND as the automatic fallback
+   channel logo whenever the Admin leaves a channel's Logo URL empty or it fails to load. */
+const DEFAULT_LOGO_URL = 'https://res.cloudinary.com/phyx1edd/image/upload/v1784334258/remove_bg_jwehpd.png';
+
+/* ---- Branding: single source of truth for logo/app name/tagline, applied app-wide ---- */
+function applyBranding(){
+  const b = appInfoData.branding || {};
+  const appName = b.appName || 'Kixo TV';
+  document.title = appName + ' — Live TV Streaming';
+  const headerText = document.getElementById('headerBrandText');
+  if(headerText) headerText.textContent = appName;
+  const headerLogo = document.getElementById('headerBrandIcon');
+  if(headerLogo && b.headerLogo){ headerLogo.innerHTML = `<img src="${escapeHtml(b.headerLogo)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`; }
+  const settingsLogo = document.getElementById('settingsLogoAvatar');
+  if(settingsLogo && b.settingsLogo){ settingsLogo.innerHTML = `<img src="${escapeHtml(b.settingsLogo)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`; }
+  const footer = document.getElementById('appVersionFooter');
+  if(footer) footer.textContent = appName + ' v' + APP_VERSION;
+  const verVal = document.getElementById('checkUpdateVersionVal');
+  if(verVal) verVal.textContent = 'v' + APP_VERSION;
+}
+
+/* ---- Splash Screen: fully admin-controlled ---- */
+function applySplashScreen(){
+  const sp = appInfoData.splashScreen || {};
+  const splash = document.getElementById('splash');
+  if(sp.enabled === false){ splash.classList.add('hide'); splashMinDurationMs = 0; return; }
+  splashMinDurationMs = (parseFloat(sp.loadingDuration) || 3) * 1000;
+
+  const brandFallbackName = (appInfoData.branding||{}).appName;
+  const logoUrl = sp.logoUrl || '';
+  const logoEl = document.getElementById('splashLogo');
+  if(logoUrl){ logoEl.innerHTML = `<img src="${escapeHtml(logoUrl)}" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`; }
+
+  const titleEl = document.getElementById('splashTitle');
+  const name = sp.appName || brandFallbackName;
+  if(name) titleEl.textContent = name;
+
+  const subEl = document.getElementById('splashSub');
+  if(sp.tagline) subEl.textContent = sp.tagline;
+
+  const bgEl = document.getElementById('splashBgImg');
+  if(sp.backgroundUrl){ bgEl.style.backgroundImage = `url('${sp.backgroundUrl}')`; bgEl.style.display = 'block'; }
+
+  splash.classList.remove('anim-fade','anim-spinner','anim-progress','anim-pulse','anim-bounce','anim-zoom');
+  splash.classList.add('anim-' + (sp.animationStyle || 'fade'));
+
+  splash.classList.toggle('no-bar', sp.showLoadingBar === false);
+  const barEl = document.getElementById('splashLoaderBar');
+  if(barEl && sp.loadingBarColor) barEl.style.background = sp.loadingBarColor;
+}
+
+function snapToSortedArray(snap){
+  const val = snap.val();
+  if(!val) return [];
+  return Object.keys(val)
+    .map(id=>({id, ...val[id]}))
+    .filter(item=>item.visible !== false)
+    .sort((a,b)=>(a.order||0)-(b.order||0));
+}
+
+/* =========================================================================================
+   LIVE EVENTS SYSTEM — Cricket & Football (independent module; does not touch, call, or
+   modify any existing Home/Player/Category/Firebase logic above).
+
+   RTDB structure (Admin-Panel-ready — same convention as /banners, /categories, /channels
+   above: content is authored by the Admin via the Firebase console / a separate admin tool,
+   and this app just renders it live):
+
+   /liveMatches/{id} = {
+     sportType:      "cricket" | "football",
+     tournamentName: "India in England 3 ODI Series",
+     matchName:      "3rd ODI",
+     team1Name, team1Logo, team2Name, team2Logo,
+     matchDate:      "2026-07-16"   (YYYY-MM-DD),
+     matchTime:      "18:00"        (24h HH:MM, local),
+     status:         "upcoming" | "live" | "finished" | "cancelled",
+     visible, pinned, featured, order,
+     streams: {
+       main:    {name, logoUrl, url, quality},
+       backup1: {name, logoUrl, url, quality},
+       backup2: {...}, backup3: {...}, backup4: {...}, backup5: {...}
+     }
+   }
+
+   Only "upcoming"/"live" are auto-computed from matchDate+matchTime — Admin can force
+   "finished" or "cancelled" at any time and it overrides the automatic countdown/badge.
+========================================================================================= */
+let liveMatches = [];
+let leTickTimer = null;
+
+db.ref('liveMatches').on('value', snap=>{
+  liveMatches = snapToSortedArray(snap);
+  renderLiveEvents();
+});
+
+const leMatchFavorites = new Set(JSON.parse(localStorage.getItem('kixo_live_favorites') || '[]'));
+const leReminders = new Map(JSON.parse(localStorage.getItem('kixo_live_reminders') || '[]'));
+
+function leSaveFavorites(){ localStorage.setItem('kixo_live_favorites', JSON.stringify([...leMatchFavorites])); }
+function leSaveReminders(){ localStorage.setItem('kixo_live_reminders', JSON.stringify([...leReminders])); }
+
+function leSportIcon(sport){
+  return sport === 'football' ? 'fa-futbol' : 'fa-baseball-bat-ball';
+}
+function leSportLabel(sport){
+  return sport === 'football' ? 'FOOTBALL' : 'CRICKET';
+}
+
+/* Computes automatic countdown / status badge from matchDate + matchTime,
+   respecting any manual Admin status override. */
+function leComputeState(m){
+  const now = Date.now();
+  let start = NaN;
+  if(m.matchDate && m.matchTime){ start = new Date(`${m.matchDate}T${m.matchTime}:00`).getTime(); }
+  const diff = start - now;
+
+  if(m.status === 'cancelled'){
+    return {badgeClass:'cancelled', badgeIcon:'fa-ban', badgeText:'CANCELLED', pillLabel:'', pillValue:'', pillClass:'', isLive:false};
+  }
+  if(m.status === 'finished'){
+    return {badgeClass:'ended', badgeIcon:'fa-circle', badgeText:'MATCH ENDED', pillLabel:'', pillValue:'', pillClass:'', isLive:false};
+  }
+  if(m.status === 'live' || (isFinite(start) && diff <= 0)){
+    return {badgeClass:'live', badgeIcon:'fa-circle', badgeText:'LIVE NOW', pillLabel:'', pillValue:'', pillClass:'is-live', isLive:true};
+  }
+  if(!isFinite(start)){
+    return {badgeClass:'upcoming', badgeIcon:'fa-clock', badgeText:'UPCOMING', pillLabel:'', pillValue:'', pillClass:'', isLive:false};
+  }
+  const mins = Math.floor(diff/60000);
+  if(mins <= 15){
+    return {badgeClass:'soon', badgeIcon:'fa-circle', badgeText:'LIVE SOON', pillLabel:'STARTS IN', pillValue:'Match Starting Soon', pillClass:'is-soon', isLive:false};
+  }
+  const days = Math.floor(mins/1440);
+  const hours = Math.floor((mins%1440)/60);
+  const remMins = mins%60;
+  let val;
+  if(days >= 1){ val = `${days}d ${hours}h`; }
+  else if(hours >= 1){ val = `${hours} Hour${hours>1?'s':''}`; }
+  else { val = `${remMins} Minute${remMins>1?'s':''}`; }
+  return {badgeClass:'upcoming', badgeIcon:'fa-clock', badgeText:'UPCOMING', pillLabel:'STARTS IN', pillValue:val, pillClass:'', isLive:false, msLeft:diff};
+}
+
+function leFormatTime12(t){
+  if(!t) return '';
+  const [h,m] = t.split(':').map(Number);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = ((h+11)%12)+1;
+  return `${h12}:${String(m).padStart(2,'0')}<span>${period}</span>`;
+}
+function leFormatDate(d){
+  if(!d) return '';
+  const dt = new Date(d+'T00:00:00');
+  if(isNaN(dt)) return d;
+  return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'long',year:'numeric'}).toUpperCase();
+}
+
+function leTeamLogoHtml(url, alt){
+  return url
+    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt||'')}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('i'),{className:'fa-solid fa-shield-halved'}))">`
+    : '<i class="fa-solid fa-shield-halved"></i>';
+}
+
+function leCardHtml(m, isHero){
+  const st = leComputeState(m);
+  const isFav = leMatchFavorites.has(m.id);
+  return `
+    <div class="le-card${isHero?' le-hero':''}" id="le-card-${m.id}" onclick="openMatchPlayer('${m.id}')">
+      <div class="le-arena-bg"></div>
+      <div class="le-card-inner">
+        ${m.pinned ? '<div class="le-pin-tag"><i class="fa-solid fa-thumbtack"></i></div>' : ''}
+        <div class="le-status-badge ${st.badgeClass}" id="le-badge-${m.id}"><i class="fa-solid ${st.badgeIcon}" style="font-size:7px;"></i>${st.badgeText}</div>
+        <div class="le-sport-row">
+          <i class="fa-solid ${leSportIcon(m.sportType)}"></i>
+          <span>${leSportLabel(m.sportType)}</span>
+          <span class="le-divider">|</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(m.tournamentName||'')}</span>
+        </div>
+        <div class="le-teams-row">
+          <div class="le-team">
+            <div class="le-team-logo">${leTeamLogoHtml(m.team1Logo, m.team1Name)}</div>
+            <div class="le-team-name">${escapeHtml(m.team1Name||'TEAM 1')}</div>
+          </div>
+          <div class="le-mid-col">
+            ${st.isLive
+              ? `<div class="le-mid-vs" style="color:var(--live);"><i class="fa-solid fa-circle" style="font-size:7px;animation:lePulse 1s ease-in-out infinite;"></i> LIVE</div>`
+              : `<div class="le-mid-time">${leFormatTime12(m.matchTime)}</div><div class="le-mid-date"><i class="fa-regular fa-calendar"></i>${escapeHtml(leFormatDate(m.matchDate))}</div>`
+            }
+          </div>
+          <div class="le-team">
+            <div class="le-team-logo">${leTeamLogoHtml(m.team2Logo, m.team2Name)}</div>
+            <div class="le-team-name">${escapeHtml(m.team2Name||'TEAM 2')}</div>
+          </div>
+        </div>
+        ${st.pillValue ? `
+        <div class="le-footer-row">
+          <div class="le-countdown-pill ${st.pillClass}" id="le-pill-${m.id}">
+            <div class="lbl">${st.pillLabel}</div>
+            <div class="val">${escapeHtml(st.pillValue)}</div>
+          </div>
+        </div>` : ''}
+      </div>
+      <button class="le-fav-btn${isFav?' active':''}" id="le-fav-${m.id}" onclick="event.stopPropagation();toggleMatchFavorite('${m.id}')"><i class="fa-${isFav?'solid':'regular'} fa-heart"></i></button>
+    </div>`;
+}
+
+function renderLiveEvents(){
+  const body = document.getElementById('leBody');
+  if(!body) return;
+
+  const visible = liveMatches.filter(m=>m.sportType==='cricket' || m.sportType==='football');
+  if(visible.length === 0){
+    body.innerHTML = `<div class="placeholder-page" style="min-height:60vh;">
+      <div class="placeholder-icon"><i class="fa-solid fa-satellite-dish"></i></div>
+      <div class="placeholder-title">NO LIVE EVENTS</div>
+      <div class="placeholder-sub">There are no cricket or football matches scheduled right now.<br>Check back soon!</div>
+    </div>`;
+    return;
+  }
+
+  const featured = visible.filter(m=>m.featured);
+  const rest = visible.filter(m=>!m.featured).sort((a,b)=>{
+    if(!!b.pinned !== !!a.pinned) return (b.pinned?1:0)-(a.pinned?1:0);
+    return (a.order||0)-(b.order||0);
+  });
+
+  let html = '';
+  if(featured.length){
+    html += `<div class="le-section-label"><i class="fa-solid fa-fire"></i>Featured Match</div>`;
+    html += featured.map(m=>leCardHtml(m,true)).join('');
+  }
+  html += `<div class="le-section-label"><i class="fa-solid fa-satellite-dish"></i>All Matches</div>`;
+  html += rest.map(m=>leCardHtml(m,false)).join('');
+  body.innerHTML = html;
+}
+
+/* Lightweight ticker — refreshes only the countdown/badge text every 15s
+   so scroll position & card DOM stay stable (no full re-render). */
+function leTick(){
+  if(!document.getElementById('page-liveevents').classList.contains('active')) return;
+  liveMatches.forEach(m=>{
+    const st = leComputeState(m);
+    const badge = document.getElementById('le-badge-'+m.id);
+    if(badge){
+      badge.className = 'le-status-badge '+st.badgeClass;
+      badge.innerHTML = `<i class="fa-solid ${st.badgeIcon}" style="font-size:7px;"></i>${st.badgeText}`;
+    }
+    const pill = document.getElementById('le-pill-'+m.id);
+    if(pill && st.pillValue){
+      pill.className = 'le-countdown-pill '+st.pillClass;
+      pill.querySelector('.val').textContent = st.pillValue;
+    } else if(st.isLive || !st.pillValue){
+      // Status flipped to LIVE/ENDED/CANCELLED — needs a full re-render to swap layout
+      renderLiveEvents();
+    }
+  });
+  leCheckReminders();
+}
+leTickTimer = setInterval(leTick, 15000);
+
+function toggleMatchFavorite(id){
+  if(leMatchFavorites.has(id)) leMatchFavorites.delete(id); else leMatchFavorites.add(id);
+  leSaveFavorites();
+  const btn = document.getElementById('le-fav-'+id);
+  if(btn){
+    btn.classList.toggle('active');
+    btn.innerHTML = `<i class="fa-${leMatchFavorites.has(id)?'solid':'regular'} fa-heart"></i>`;
+  }
+  showToast(leMatchFavorites.has(id) ? 'Added to favorite matches' : 'Removed from favorite matches');
+  if(lmpCurrentMatch && lmpCurrentMatch.id === id) lmpSyncFavBtn();
+}
+
+/* =========================================================================================
+   REMINDERS — best-effort local notification 15 minutes before kickoff while the app is
+   open (true background push notifications require the Admin to trigger Firebase Cloud
+   Messaging from the console/a server, which this static app listens for below).
+========================================================================================= */
+function leRequestNotifyPermission(){
+  if(!('Notification' in window)) return Promise.resolve(false);
+  if(Notification.permission === 'granted') return Promise.resolve(true);
+  if(Notification.permission === 'denied') return Promise.resolve(false);
+  return Notification.requestPermission().then(p=>p==='granted');
+}
+function toggleReminder(id){
+  const has = leReminders.has(id);
+  if(has){
+    leReminders.delete(id); leSaveReminders();
+    showToast('Reminder removed');
+    if(lmpCurrentMatch && lmpCurrentMatch.id === id) lmpSyncRemindBtn();
+    return;
+  }
+  leRequestNotifyPermission().then(granted=>{
+    leReminders.set(id, {notified:false});
+    leSaveReminders();
+    showToast(granted ? "We'll remind you 15 minutes before kickoff" : 'Reminder saved (enable notifications for alerts)');
+    if(lmpCurrentMatch && lmpCurrentMatch.id === id) lmpSyncRemindBtn();
+  });
+}
+function leCheckReminders(){
+  if(leReminders.size === 0) return;
+  const now = Date.now();
+  leReminders.forEach((data, id)=>{
+    if(data.notified) return;
+    const m = liveMatches.find(x=>x.id===id);
+    if(!m || !m.matchDate || !m.matchTime) return;
+    const start = new Date(`${m.matchDate}T${m.matchTime}:00`).getTime();
+    const diffMin = (start - now)/60000;
+    if(diffMin <= 15 && diffMin > -5){
+      data.notified = true; leSaveReminders();
+      const title = `${m.team1Name||''} vs ${m.team2Name||''} — Starting Soon`;
+      if('Notification' in window && Notification.permission === 'granted'){
+        try{ new Notification(title, {body:'Kicks off in 15 minutes on Kixo TV', icon:'/favicon.ico'}); }catch(e){}
+      }
+      showToast(title);
+    }
+  });
+}
+/* Foreground Admin-triggered Cloud Messaging alerts (e.g. "Match Live Now"),
+   shown as a toast if/when the Admin sends one via Firebase Console → Cloud Messaging. */
+try{
+  if(firebase.messaging && firebase.messaging.isSupported && firebase.messaging.isSupported()){
+    const messaging = firebase.messaging();
+    messaging.onMessage(payload=>{
+      const n = payload.notification || {};
+      if(n.title || n.body) showToast(n.title || n.body);
+    });
+  }
+}catch(e){ /* messaging not configured — safe to ignore */ }
+
+/* =========================================================================================
+   KIXO PREMIUM LIVE EVENT PLAYER
+   Original, self-contained Netflix/Disney+/Prime-style OTT player for the Live Events
+   module only. Does not touch, call, or modify the Live TV channel player, Home, Movies,
+   Series, Categories, Search, Firebase, Authentication, Admin, Breaking News or Settings.
+   Native HTML5 <video> + hls.js — no third-party player embeds.
+========================================================================================= */
+let lmpCurrentMatch = null;
+let lmpCurrentChanKey = null;
+let lmpRetryCount = 0;
+let lmpIsLandscapeFullscreen = false;
+let lmpCurrentStreamUrl = '';
+let lePlayerSuspended = false;
+let kxpHls = null;
+let kxpVideoEl = null;
+let kxpLoadWatchdog = null;
+
+/* ---- gesture / control state ---- */
+let kxpControlsVisible = true;
+let kxpHideTimer = null;
+let kxpBrightness = 1;      // 0.4 - 1.6
+let kxpVolume = 1;          // 0 - 1
+let kxpIsDragging = false;
+let kxpDragMode = null;     // 'brightness' | 'volume' | 'seek'
+let kxpDragStartY = 0;
+let kxpDragStartX = 0;
+let kxpDragStartVal = 0;
+let kxpLongPressTimer = null;
+let kxpIsLongPress = false;
+let kxpPrevRate = 1;
+let kxpLastTapTime = 0;
+let kxpLastTapZone = null;
+let kxpSingleTapTimer = null;
+let kxpSeekPreviewTime = null;
+/* ---- pinch-to-zoom state (requirement 5: zoom in/out, no crop of the
+   original frame, aspect ratio & colour untouched — object-fit:contain
+   is kept at every zoom level, this only scales the whole frame) ---- */
+let kxpActivePointers = new Map();
+let kxpPinchStartDist = 0;
+let kxpPinchStartScale = 1;
+let kxpZoomScale = 1;
+
+function lmpStreamList(m){
+  const order = [['main','Main'],['backup1','Backup 1'],['backup2','Backup 2'],['backup3','Backup 3'],['backup4','Backup 4'],['backup5','Backup 5']];
+  const streams = m.streams || {};
+  return order
+    .map(([key,label])=>({key, label, ...(streams[key]||{})}))
+    .filter(s=>s.url);
+}
+
+/* Item: one tap opens DIRECTLY in Landscape + True Fullscreen. The portrait player is
+   never shown, even for a moment. Must be called synchronously from the triggering
+   click so the Fullscreen API permission is granted. */
+/* Mount the (single, reused) Live Event player module inline at the top
+   of the Live Events page — same idea as ensurePlayerModuleMounted()
+   does for Home. Called once; afterwards the same node/video/hls
+   instance is reused for every match and every backup-stream switch. */
+function ensureLiveEventPlayerMounted(){
+  const overlay = document.getElementById('lmpOverlay');
+  const wrap = document.getElementById('lePlayerWrap');
+  if(overlay.parentElement !== wrap && !overlay.classList.contains('mode-fullscreen')){
+    wrap.appendChild(overlay);
+  }
+  overlay.classList.add('mode-inline');
+}
+
+/* Opening ANY match card — whether nothing is playing yet, or another
+   match is already playing — reuses the same player: it never destroys
+   or reloads the whole overlay, it just swaps the stream URL in place. */
+function openMatchPlayer(id){
+  const m = liveMatches.find(x=>x.id===id);
+  if(!m) return;
+  const list = lmpStreamList(m);
+  if(list.length === 0){ showToast('No stream is available for this match yet'); return; }
+
+  if(lmpCurrentMatch && lmpCurrentMatch.id === id && !lePlayerSuspended){
+    // Already playing this exact match — just make sure controls are visible.
+    kxpShowControls();
+    return;
+  }
+
+  ensureLiveEventPlayerMounted();
+  document.getElementById('page-liveevents').classList.add('player-active');
+
+  lmpCurrentMatch = m;
+  document.getElementById('lmpMatchName').textContent = `${m.team1Name||''} vs ${m.team2Name||''}`;
+  const st = leComputeState(m);
+  document.getElementById('lmpLiveBadge').style.display = st.isLive ? 'inline-flex' : 'none';
+  document.getElementById('kxpTimeDuration').textContent = st.isLive ? 'LIVE' : '00:00';
+  document.getElementById('kxpProgressTrack').classList.toggle('kxp-live-mode', !!st.isLive);
+  lmpSyncFavBtn();
+  lmpSyncRemindBtn();
+
+  document.getElementById('lmpChannels').innerHTML = list.map(s=>`
+    <div class="kxp-chan-row" id="lmp-chip-${s.key}" onclick="lmpSwitchChannel('${s.key}')">
+      ${s.logoUrl ? `<img src="${escapeHtml(s.logoUrl)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ''}
+      <span>${escapeHtml(s.name||s.label)}</span>
+    </div>`).join('');
+
+  kxpInitPlayerOnce();
+  kxpResetGestureState();
+  lmpRetryCount = 0;
+  lmpSwitchChannel(list[0].key, true);
+  kxpShowControls();
+  lePlayerSuspended = false;
+}
+
+/* Explicit close (the "X" button) — the only place that actually tears
+   the stream down; switching between matches/backups never calls this. */
+function closeMatchPlayer(){
+  kxpDestroyPlayer();
+  if(document.getElementById('lmpOverlay').classList.contains('mode-fullscreen')) lmpCollapseToInline();
+  document.getElementById('page-liveevents').classList.remove('player-active');
+  lmpCurrentMatch = null; lmpCurrentChanKey = null;
+  lmpCurrentStreamUrl = '';
+  kxpCloseMoreMenu();
+}
+
+function lmpSwitchChannel(key, isFirst){
+  if(!lmpCurrentMatch) return;
+  const list = lmpStreamList(lmpCurrentMatch);
+  const stream = list.find(s=>s.key===key);
+  if(!stream) return;
+  lmpCurrentChanKey = key;
+  lmpRetryCount = 0;
+  document.querySelectorAll('.kxp-chan-row').forEach(c=>c.classList.remove('active'));
+  const chip = document.getElementById('lmp-chip-'+key);
+  if(chip) chip.classList.add('active');
+  document.getElementById('lmpError').classList.remove('show');
+
+  // Same Stream URL convention used by every player in the system.
+  lmpCurrentStreamUrl = stream.url;
+  kxpLoadStream(lmpCurrentStreamUrl);
+}
+
+/* =========================================================================================
+   NATIVE HTML5 + HLS.JS ENGINE — auto retry, auto reconnect, low-latency live sync,
+   backup-stream failover. Single, reliable engine (no third-party player embeds).
+========================================================================================= */
+function kxpInitPlayerOnce(){
+  if(kxpVideoEl) return;
+  kxpVideoEl = document.getElementById('kxpVideo');
+  kxpVideoEl.volume = kxpVolume;
+  // Hint the browser to use its hardware video decoder + GPU compositing
+  // for this element, and never let CSS filters wash out colour when idle.
+  kxpVideoEl.style.filter = 'none';
+  kxpVideoEl.style.backfaceVisibility = 'hidden';
+  kxpVideoEl.setAttribute('disableRemotePlayback', '');
+  kxpVideoEl.preload = 'auto';
+
+  kxpVideoEl.addEventListener('waiting', ()=>document.getElementById('kxpBuffering').classList.add('show'));
+  kxpVideoEl.addEventListener('playing', ()=>{
+    document.getElementById('kxpBuffering').classList.remove('show');
+    document.getElementById('lmpLoading').classList.remove('show');
+    kxpSetPlayIcon(true);
+  });
+  kxpVideoEl.addEventListener('canplay', ()=>document.getElementById('lmpLoading').classList.remove('show'));
+  kxpVideoEl.addEventListener('pause', ()=>kxpSetPlayIcon(false));
+  kxpVideoEl.addEventListener('timeupdate', kxpUpdateProgress);
+  kxpVideoEl.addEventListener('error', ()=>kxpHandleFatalError());
+  kxpVideoEl.addEventListener('stalled', ()=>document.getElementById('kxpBuffering').classList.add('show'));
+}
+
+function kxpLoadStream(url){
+  if(!url) return;
+  document.getElementById('lmpError').classList.remove('show');
+  document.getElementById('lmpLoading').classList.add('show');
+  document.getElementById('kxpBuffering').classList.remove('show');
+  clearTimeout(kxpLoadWatchdog);
+  kxpDestroyHls();
+
+  const video = kxpVideoEl;
+  video.pause();
+  try{ video.removeAttribute('src'); video.load(); }catch(e){}
+
+  if(window.Hls && Hls.isSupported()){
+    kxpHls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: true,
+      backBufferLength: 30,
+      maxBufferLength: 15,
+      maxMaxBufferLength: 60,
+      maxBufferHole: 0.5,
+      liveSyncDurationCount: 3,
+      liveMaxLatencyDurationCount: 10,
+      maxLiveSyncPlaybackRate: 1.3,
+      // Fast initial loading / quick stream start
+      manifestLoadingTimeOut: 10000,
+      manifestLoadingMaxRetry: 4,
+      manifestLoadingRetryDelay: 500,
+      levelLoadingTimeOut: 10000,
+      levelLoadingMaxRetry: 4,
+      fragLoadingTimeOut: 20000,
+      fragLoadingMaxRetry: 6,
+      // Adaptive streaming — match resolution to the player size, don't
+      // waste bandwidth/decoding on a quality larger than the screen
+      capLevelToPlayerSize: true,
+      startLevel: -1,
+      testBandwidth: true,
+      // Faster nudge-based stall recovery
+      nudgeMaxRetry: 5,
+      nudgeOffset: 0.1
+    });
+    kxpHls.loadSource(url);
+    kxpHls.attachMedia(video);
+    kxpHls.on(Hls.Events.MANIFEST_PARSED, ()=>{
+      document.getElementById('lmpLoading').classList.remove('show');
+      video.play().catch(()=>{});
+    });
+    kxpHls.on(Hls.Events.ERROR, (evt,data)=>{
+      if(!data.fatal) return;
+      if(data.type === Hls.ErrorTypes.NETWORK_ERROR){ try{ kxpHls.startLoad(); }catch(e){ kxpHandleFatalError(); } }
+      else if(data.type === Hls.ErrorTypes.MEDIA_ERROR){ try{ kxpHls.recoverMediaError(); }catch(e){ kxpHandleFatalError(); } }
+      else { kxpHandleFatalError(); }
+    });
+  } else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    // Native HLS (Safari / iOS hardware-decoded playback)
+    video.src = url;
+    video.addEventListener('loadedmetadata', ()=>{
+      document.getElementById('lmpLoading').classList.remove('show');
+      video.play().catch(()=>{});
+    }, {once:true});
+  } else {
+    document.getElementById('lmpLoading').classList.remove('show');
+    lmpShowError('Your device does not support this stream format.');
+    return;
+  }
+
+  // Safety watchdog: if loading hasn't cleared within 15s, auto-advance to backup stream.
+  kxpLoadWatchdog = setTimeout(()=>{
+    if(!document.getElementById('lmpLoading').classList.contains('show')) return;
+    document.getElementById('lmpLoading').classList.remove('show');
+    kxpHandleFatalError();
+  }, 15000);
+}
+
+function kxpDestroyHls(){
+  clearTimeout(kxpLoadWatchdog);
+  if(kxpHls){ try{ kxpHls.destroy(); }catch(e){} kxpHls = null; }
+}
+
+function kxpDestroyPlayer(){
+  kxpDestroyHls();
+  if(kxpVideoEl){
+    try{ kxpVideoEl.pause(); kxpVideoEl.removeAttribute('src'); kxpVideoEl.load(); }catch(e){}
+  }
+}
+
+/* Stream Error Detection + Auto Channel Switch to next backup */
+function kxpHandleFatalError(){
+  const list = lmpCurrentMatch ? lmpStreamList(lmpCurrentMatch) : [];
+  const idx = list.findIndex(s=>s.key===lmpCurrentChanKey);
+  const next = list[idx+1];
+  if(next){
+    showToast(`Switching to ${next.name||next.label}...`);
+    lmpSwitchChannel(next.key);
+  } else {
+    document.getElementById('lmpLoading').classList.remove('show');
+    document.getElementById('kxpBuffering').classList.remove('show');
+    lmpShowError('All channels are currently unavailable.');
+  }
+}
+function lmpShowError(msg){
+  document.getElementById('lmpErrorText').textContent = msg;
+  document.getElementById('lmpError').classList.add('show');
+}
+function lmpManualRetry(){
+  document.getElementById('lmpError').classList.remove('show');
+  lmpRetryCount = 0;
+  kxpLoadStream(lmpCurrentStreamUrl);
+}
+
+/* Rotate/Fullscreen button: one tap = landscape + true fullscreen,
+   filling the screen; tapping again (or the back arrow) returns to the
+   normal inline portrait spot on the Live Events page. Same <video>/hls
+   instance throughout — nothing is destroyed or reloaded. */
+function lmpExpandToFullscreen(){
+  const overlay = document.getElementById('lmpOverlay');
+  const page = document.getElementById('lePlayerFullscreenPage');
+  page.appendChild(overlay);
+  overlay.classList.remove('mode-inline');
+  overlay.classList.add('mode-fullscreen');
+  page.classList.add('active');
+  document.body.style.overflow = 'hidden';
+  lmpIsLandscapeFullscreen = true;
+  goFullscreenLandscape(overlay, overlay, 'lmp-landscape');
+  kxpShowControls();
+}
+function lmpCollapseToInline(){
+  const overlay = document.getElementById('lmpOverlay');
+  const wrap = document.getElementById('lePlayerWrap');
+  lmpIsLandscapeFullscreen = false;
+  exitFullscreenLandscape(overlay, 'lmp-landscape');
+  wrap.appendChild(overlay);
+  overlay.classList.remove('mode-fullscreen');
+  overlay.classList.add('mode-inline');
+  document.getElementById('lePlayerFullscreenPage').classList.remove('active');
+  document.body.style.overflow = '';
+}
+function lmpToggleFullscreen(){
+  if(document.getElementById('lmpOverlay').classList.contains('mode-fullscreen')){
+    lmpCollapseToInline();
+  } else {
+    lmpExpandToFullscreen();
+  }
+}
+function lmpSyncFavBtn(){
+  const row = document.getElementById('lmpFavBtn');
+  if(!lmpCurrentMatch || !row) return;
+  const isFav = leMatchFavorites.has(lmpCurrentMatch.id);
+  row.classList.toggle('active', isFav);
+  row.title = isFav ? 'Remove from Favorites' : 'Add to Favorites';
+  row.innerHTML = `<i class="fa-${isFav?'solid':'regular'} fa-heart"></i>`;
+}
+function lmpSyncRemindBtn(){
+  const row = document.getElementById('lmpRemindBtn');
+  if(!lmpCurrentMatch || !row) return;
+  const has = leReminders.has(lmpCurrentMatch.id);
+  row.classList.toggle('active', has);
+  row.title = has ? 'Cancel Reminder' : 'Set Reminder';
+  row.innerHTML = `<i class="fa-${has?'solid':'regular'} fa-bell"></i>`;
+}
+function toggleMatchFavoriteFromPlayer(){ if(lmpCurrentMatch) toggleMatchFavorite(lmpCurrentMatch.id); lmpSyncFavBtn(); }
+function toggleReminderFromPlayer(){ if(lmpCurrentMatch) toggleReminder(lmpCurrentMatch.id); lmpSyncRemindBtn(); }
+
+/* Leaving the Live Events tab, or the app/tab going to background, fully
+   releases the match stream (no background playback/buffering, ever).
+   Returning doesn't auto-resume — tap Play to reload it fresh. */
+function suspendLiveEventPlayerForBackground(){
+  if(!lmpCurrentMatch || lePlayerSuspended) return;
+  lePlayerSuspended = true;
+  kxpDestroyHls();
+  if(kxpVideoEl){ try{ kxpVideoEl.pause(); kxpVideoEl.removeAttribute('src'); kxpVideoEl.load(); }catch(e){} }
+  const overlay = document.getElementById('lmpResumeOverlay');
+  if(overlay) overlay.classList.add('show');
+}
+function resumeLiveEventStream(){
+  if(!lmpCurrentMatch) return;
+  lePlayerSuspended = false;
+  const overlay = document.getElementById('lmpResumeOverlay');
+  if(overlay) overlay.classList.remove('show');
+  lmpRetryCount = 0;
+  kxpLoadStream(lmpCurrentStreamUrl);
+}
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden && document.getElementById('page-liveevents').classList.contains('active')){
+    suspendLiveEventPlayerForBackground();
+  }
+});
+
+/* ---- Aspect Ratio menu (replaces the old three-dot more-menu) ---- */
+let kxpFitMode = 'contain';
+function kxpOpenAspectMenu(){
+  document.getElementById('kxpAspectBackdrop').classList.add('show');
+  document.getElementById('kxpAspectMenu').classList.add('show');
+}
+function kxpCloseAspectMenu(){
+  document.getElementById('kxpAspectBackdrop').classList.remove('show');
+  document.getElementById('kxpAspectMenu').classList.remove('show');
+}
+function kxpSetFit(mode){
+  kxpFitMode = mode;
+  const stage = document.getElementById('kxpStage');
+  if(stage){
+    stage.classList.remove('kxp-fit-contain','kxp-fit-cover','kxp-fit-fill');
+    stage.classList.add('kxp-fit-'+mode);
+  }
+  document.querySelectorAll('#kxpAspectMenu [data-kxp-fit]').forEach(el=>{
+    el.classList.toggle('active', el.dataset.kxpFit === mode);
+  });
+  kxpCloseAspectMenu();
+}
+/* Kept as harmless no-op aliases in case any legacy call sites remain */
+function kxpOpenMoreMenu(){ kxpOpenAspectMenu(); }
+function kxpCloseMoreMenu(){ kxpCloseAspectMenu(); }
+
+/* If native fullscreen is exited unexpectedly (Esc, Android back gesture, etc.)
+   while watching a match, just collapse back to the inline player on the
+   Live Events page — playback continues, nothing is destroyed or reloaded. */
+document.addEventListener('fullscreenchange', ()=>{
+  if(!document.fullscreenElement && lmpIsLandscapeFullscreen && lmpCurrentMatch){
+    lmpCollapseToInline();
+  }
+});
+
+/* =========================================================================================
+   PLAY / PAUSE / SEEK / PROGRESS
+========================================================================================= */
+function kxpSetPlayIcon(isPlaying){
+  const btn = document.getElementById('kxpPlayBtn');
+  if(btn) btn.innerHTML = isPlaying ? '<i class="fa-solid fa-pause"></i>' : '<i class="fa-solid fa-play"></i>';
+}
+function kxpTogglePlay(){
+  if(!kxpVideoEl) return;
+  if(kxpVideoEl.paused){ kxpVideoEl.play().catch(()=>{}); } else { kxpVideoEl.pause(); }
+  kxpShowControls();
+}
+function kxpSeekBy(sec){
+  if(!kxpVideoEl || !isFinite(kxpVideoEl.duration)) { kxpFlashSeek(sec); return; }
+  try{ kxpVideoEl.currentTime = Math.max(0, kxpVideoEl.currentTime + sec); }catch(e){}
+  kxpFlashSeek(sec);
+  kxpShowControls();
+}
+function kxpFlashSeek(sec){
+  const el = document.getElementById(sec < 0 ? 'kxpFlashLeft' : 'kxpFlashRight');
+  el.classList.remove('kxp-flash-play'); void el.offsetWidth; el.classList.add('kxp-flash-play');
+}
+function kxpFormatTime(t){
+  if(!isFinite(t) || t < 0) t = 0;
+  const h = Math.floor(t/3600), m = Math.floor((t%3600)/60), s = Math.floor(t%60);
+  const pad = n => String(n).padStart(2,'0');
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+function kxpUpdateProgress(){
+  if(!kxpVideoEl || kxpIsDragging) return;
+  const cur = kxpVideoEl.currentTime || 0;
+  const dur = kxpVideoEl.duration;
+  document.getElementById('kxpTimeCurrent').textContent = kxpFormatTime(cur);
+  if(isFinite(dur) && dur > 0){
+    document.getElementById('kxpTimeDuration').textContent = kxpFormatTime(dur);
+    const pct = Math.min(100, (cur/dur)*100);
+    document.getElementById('kxpProgressFill').style.width = pct+'%';
+    document.getElementById('kxpProgressThumb').style.left = pct+'%';
+  } else {
+    document.getElementById('kxpTimeDuration').textContent = 'LIVE';
+    document.getElementById('kxpProgressFill').style.width = '100%';
+    document.getElementById('kxpProgressThumb').style.left = '100%';
+  }
+}
+
+/* ---- auto-hide controls ---- */
+function kxpShowControls(){
+  kxpControlsVisible = true;
+  document.getElementById('kxpOverlayUI').classList.remove('kxp-hidden');
+  document.getElementById('kxpBrightWrap').classList.remove('kxp-hidden');
+  document.getElementById('kxpVolWrap').classList.remove('kxp-hidden');
+  clearTimeout(kxpHideTimer);
+  kxpHideTimer = setTimeout(kxpHideControls, 3200);
+}
+function kxpHideControls(){
+  if(kxpMoreMenuOpen()) return;
+  kxpControlsVisible = false;
+  document.getElementById('kxpOverlayUI').classList.add('kxp-hidden');
+  document.getElementById('kxpBrightWrap').classList.add('kxp-hidden');
+  document.getElementById('kxpVolWrap').classList.add('kxp-hidden');
+}
+function kxpMoreMenuOpen(){
+  const el = document.getElementById('kxpAspectMenu');
+  return !!el && el.classList.contains('show');
+}
+function kxpToggleControls(){
+  if(kxpControlsVisible){ kxpHideControls(); } else { kxpShowControls(); }
+}
+
+/* =========================================================================================
+   GESTURE CONTROL — brightness (left swipe), volume (right swipe), single tap (toggle
+   controls / play-pause), double tap (±10s seek), long-press (2x speed).
+   Pointer Events unify touch + mouse for testing on desktop.
+========================================================================================= */
+function kxpResetGestureState(){
+  kxpBrightness = 1; kxpVolume = kxpVideoEl ? kxpVideoEl.volume : 1;
+  kxpUpdateBrightnessUI(); kxpUpdateVolumeUI();
+  kxpZoomScale = 1;
+  if(kxpVideoEl) kxpVideoEl.style.transform = 'scale(1)';
+}
+function kxpUpdateBrightnessUI(){
+  const pct = Math.round(((kxpBrightness - 0.4) / (1.6 - 0.4)) * 100);
+  document.getElementById('kxpBrightFill').style.height = pct+'%';
+  document.getElementById('kxpBrightThumb').style.bottom = pct+'%';
+  if(kxpVideoEl) kxpVideoEl.style.filter = 'brightness('+kxpBrightness+')';
+}
+function kxpUpdateVolumeUI(){
+  const pct = Math.round(kxpVolume*100);
+  document.getElementById('kxpVolFill').style.height = pct+'%';
+  document.getElementById('kxpVolThumb').style.bottom = pct+'%';
+  const icon = document.getElementById('kxpVolIcon');
+  icon.className = kxpVolume === 0 ? 'fa-solid fa-volume-xmark' : (kxpVolume < 0.5 ? 'fa-solid fa-volume-low' : 'fa-solid fa-volume-high');
+  if(kxpVideoEl) kxpVideoEl.volume = kxpVolume;
+}
+function kxpShowGestureBubble(type, value){
+  const bubble = document.getElementById('kxpGestureBubble');
+  const icon = document.getElementById('kxpBubbleIcon');
+  document.getElementById('kxpBubbleValue').textContent = Math.round(value*100)+'%';
+  icon.className = type === 'brightness' ? 'fa-solid fa-sun' : (value===0 ? 'fa-solid fa-volume-xmark' : 'fa-solid fa-volume-high');
+  bubble.classList.add('show');
+}
+function kxpHideGestureBubble(){
+  document.getElementById('kxpGestureBubble').classList.remove('show');
+}
+
+const kxpStageEl = () => document.getElementById('kxpStage');
+
+document.addEventListener('DOMContentLoaded', kxpBindGestures);
+function kxpBindGestures(){
+  const stage = kxpStageEl();
+  if(!stage || stage.dataset.kxpBound) return;
+  stage.dataset.kxpBound = '1';
+
+  stage.addEventListener('pointerdown', kxpOnPointerDown);
+  stage.addEventListener('pointermove', kxpOnPointerMove);
+  stage.addEventListener('pointerup', kxpOnPointerUp);
+  stage.addEventListener('pointercancel', kxpOnPointerUp);
+
+  // Progress bar seeking (tap/drag directly on the track)
+  const track = document.getElementById('kxpProgressTrack');
+  track.addEventListener('pointerdown', (e)=>{
+    e.stopPropagation();
+    kxpIsDragging = true; kxpDragMode = 'seek';
+    kxpSeekToPointer(e);
+  });
+  track.addEventListener('pointermove', (e)=>{
+    if(kxpDragMode === 'seek' && kxpIsDragging) kxpSeekToPointer(e);
+  });
+  window.addEventListener('pointerup', (e)=>{
+    if(kxpDragMode === 'seek' && kxpIsDragging){
+      kxpIsDragging = false; kxpDragMode = null;
+    }
+  });
+}
+function kxpSeekToPointer(e){
+  const track = document.getElementById('kxpProgressTrack');
+  const rect = track.getBoundingClientRect();
+  const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  document.getElementById('kxpProgressFill').style.width = (pct*100)+'%';
+  document.getElementById('kxpProgressThumb').style.left = (pct*100)+'%';
+  if(kxpVideoEl && isFinite(kxpVideoEl.duration)){
+    kxpVideoEl.currentTime = pct * kxpVideoEl.duration;
+  }
+  kxpShowControls();
+}
+
+function kxpPointerDist(){
+  const pts = [...kxpActivePointers.values()];
+  if(pts.length < 2) return 0;
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+function kxpOnPointerDown(e){
+  if(e.target.closest('.kxp-overlay') && e.target.closest('button')) return; // let buttons handle their own click
+  if(e.target.closest('.kxp-progress-track')) return;
+
+  kxpActivePointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+
+  if(kxpActivePointers.size >= 2){
+    // Second finger down — switch to pinch-zoom, cancel any single-finger gesture in progress.
+    clearTimeout(kxpLongPressTimer);
+    kxpIsDragging = false; kxpIsLongPress = false; kxpDragMode = 'pinch';
+    kxpHideGestureBubble();
+    kxpPinchStartDist = kxpPointerDist();
+    kxpPinchStartScale = kxpZoomScale;
+    return;
+  }
+
+  const stage = kxpStageEl();
+  const rect = stage.getBoundingClientRect();
+  kxpDragStartX = e.clientX; kxpDragStartY = e.clientY;
+  kxpDragMode = null; kxpIsDragging = false; kxpIsLongPress = false;
+
+  const zoneX = (e.clientX - rect.left) / rect.width; // 0-1
+  kxpLastTapZone = zoneX < 0.35 ? 'left' : (zoneX > 0.65 ? 'right' : 'center');
+
+  if(zoneX < 0.5){ kxpDragStartVal = kxpBrightness; } else { kxpDragStartVal = kxpVolume; }
+
+  clearTimeout(kxpLongPressTimer);
+  kxpLongPressTimer = setTimeout(()=>{
+    if(kxpIsDragging) return;
+    kxpIsLongPress = true;
+    if(kxpVideoEl){
+      kxpPrevRate = kxpVideoEl.playbackRate || 1;
+      kxpVideoEl.playbackRate = 2;
+    }
+    document.getElementById('kxpSpeedBadge').classList.add('show');
+  }, 480);
+}
+
+function kxpOnPointerMove(e){
+  if(kxpActivePointers.has(e.pointerId)) kxpActivePointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+
+  if(kxpDragMode === 'pinch' && kxpActivePointers.size >= 2){
+    const dist = kxpPointerDist();
+    if(kxpPinchStartDist > 0){
+      // Aspect ratio, framing and colour are untouched — object-fit:contain
+      // never changes; this only scales the whole frame (no cropping of
+      // the source video, channel logo stays fully visible while zoomed).
+      kxpZoomScale = Math.min(3, Math.max(1, kxpPinchStartScale * (dist / kxpPinchStartDist)));
+      if(kxpVideoEl) kxpVideoEl.style.transform = 'scale(' + kxpZoomScale + ')';
+    }
+    return;
+  }
+
+  if(kxpDragStartX === undefined) return;
+  const dx = e.clientX - kxpDragStartX;
+  const dy = e.clientY - kxpDragStartY;
+
+  if(!kxpIsDragging && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)){
+    kxpIsDragging = true;
+    clearTimeout(kxpLongPressTimer);
+    const stage = kxpStageEl();
+    const rect = stage.getBoundingClientRect();
+    const zoneX = (kxpDragStartX - rect.left) / rect.width;
+    kxpDragMode = zoneX < 0.5 ? 'brightness' : 'volume';
+  }
+  if(kxpIsDragging){
+    const stage = kxpStageEl();
+    const rect = stage.getBoundingClientRect();
+    const delta = -(dy) / rect.height; // up = increase
+    if(kxpDragMode === 'brightness'){
+      kxpBrightness = Math.min(1.6, Math.max(0.4, kxpDragStartVal + delta*1.2));
+      kxpUpdateBrightnessUI();
+      kxpShowGestureBubble('brightness', (kxpBrightness-0.4)/(1.6-0.4));
+    } else if(kxpDragMode === 'volume'){
+      kxpVolume = Math.min(1, Math.max(0, kxpDragStartVal + delta));
+      kxpUpdateVolumeUI();
+      kxpShowGestureBubble('volume', kxpVolume);
+    }
+  }
+}
+
+function kxpOnPointerUp(e){
+  kxpActivePointers.delete(e.pointerId);
+  clearTimeout(kxpLongPressTimer);
+
+  if(kxpDragMode === 'pinch'){
+    if(kxpActivePointers.size < 2){ kxpDragMode = null; kxpPinchStartDist = 0; }
+    kxpDragStartX = undefined;
+    return;
+  }
+
+  if(kxpIsLongPress){
+    if(kxpVideoEl) kxpVideoEl.playbackRate = kxpPrevRate || 1;
+    document.getElementById('kxpSpeedBadge').classList.remove('show');
+    kxpIsLongPress = false;
+    kxpDragStartX = undefined;
+    return;
+  }
+  if(kxpIsDragging){
+    kxpIsDragging = false; kxpDragMode = null;
+    kxpHideGestureBubble();
+    kxpDragStartX = undefined;
+    return;
+  }
+
+  // Plain tap — resolve single vs double tap.
+  // Single tap anywhere = show/hide the controls overlay only.
+  // Double tap on the left/right edges = ±10s seek. Play/Pause is only
+  // ever triggered by its own button, never by a bare tap on the video.
+  const now = Date.now();
+  const zone = kxpLastTapZone;
+  if(now - kxpLastTapTime < 300 && zone === kxpTapZoneCache && zone !== 'center'){
+    clearTimeout(kxpSingleTapTimer);
+    kxpLastTapTime = 0;
+    if(zone === 'left') kxpSeekBy(-10);
+    else if(zone === 'right') kxpSeekBy(10);
+  } else {
+    kxpLastTapTime = now;
+    kxpTapZoneCache = zone;
+    clearTimeout(kxpSingleTapTimer);
+    kxpSingleTapTimer = setTimeout(()=>{
+      kxpToggleControls();
+    }, zone === 'center' ? 0 : 280);
+  }
+  kxpDragStartX = undefined;
+}
+let kxpTapZoneCache = null;
+
+
+/* =========================================================
+   BANNER RENDER + AUTO SLIDE
+========================================================= */
+function renderBanners(){
+  const slider = document.getElementById('bannerSlider');
+  const skeleton = document.getElementById('bannerSkeleton');
+  const track = document.getElementById('bannerTrack');
+  const dots = document.getElementById('bannerDots');
+
+  if(banners.length === 0){
+    slider.style.display='none'; skeleton.style.display='none';
+    document.getElementById('bannerWrap').innerHTML = '<div class="empty-state" style="padding:30px 0;"><i class="fa-solid fa-image"></i><span>No banners available</span></div>';
+    return;
+  }
+  skeleton.style.display='none';
+  slider.style.display='block';
+
+  track.innerHTML = banners.map(b=>`
+    <div class="banner-slide ${b.channelId?'clickable':''}" ${b.channelId?`onclick="openPlayerById('${b.channelId}')"`:''}>
+      <img src="${escapeHtml(b.imageUrl||'')}" alt="Banner" loading="eager" decoding="async" referrerpolicy="no-referrer"
+           onload="this.classList.add('loaded')"
+           onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.style.display='flex';">
+      <div class="banner-img-fallback" style="display:none;"><i class="fa-solid fa-image"></i></div>
+    </div>
+  `).join('');
+
+  dots.innerHTML = banners.map((_,i)=>`<span class="${i===0?'active':''}"></span>`).join('');
+  bannerIndex = 0;
+  clearInterval(bannerTimer);
+  if(banners.length > 1){
+    bannerTimer = setInterval(()=>{
+      bannerIndex = (bannerIndex+1) % banners.length;
+      updateBannerPosition();
+    }, 4500);
+  }
+}
+function updateBannerPosition(){
+  document.getElementById('bannerTrack').style.transform = `translateX(-${bannerIndex*100}%)`;
+  document.querySelectorAll('#bannerDots span').forEach((d,i)=>d.classList.toggle('active', i===bannerIndex));
+}
+// swipe support
+(function(){
+  let startX=0, dx=0;
+  const slider = document.getElementById('bannerSlider');
+  slider.addEventListener('touchstart', e=>{startX=e.touches[0].clientX;}, {passive:true});
+  slider.addEventListener('touchmove', e=>{dx=e.touches[0].clientX-startX;}, {passive:true});
+  slider.addEventListener('touchend', ()=>{
+    if(Math.abs(dx) > 40 && banners.length>1){
+      bannerIndex = dx<0 ? (bannerIndex+1)%banners.length : (bannerIndex-1+banners.length)%banners.length;
+      updateBannerPosition();
+    }
+    dx=0;
+  });
+})();
+
+/* =========================================================
+   BREAKING NEWS RENDER
+========================================================= */
+let newsMuted = false;
+function renderNews(){
+  const ticker = document.getElementById('newsTicker');
+  if(breakingNews.length === 0){ ticker.style.display='none'; return; }
+  ticker.style.display='flex';
+  const combined = breakingNews.map(n=>n.text).join('    •    ');
+  document.getElementById('newsScrollTrack').textContent = combined;
+}
+document.getElementById('newsVolBtn').addEventListener('click', ()=>{
+  newsMuted = !newsMuted;
+  document.getElementById('newsVolBtn').innerHTML = `<i class="fa-solid fa-volume-${newsMuted?'xmark':'high'}"></i>`;
+});
+
+/* =========================================================
+   CATEGORY RENDER
+========================================================= */
+function renderCategories(){
+  const wrap = document.getElementById('catScroll');
+  if(categories.length === 0){
+    wrap.innerHTML = '<div class="empty-state" style="padding:20px;"><i class="fa-solid fa-layer-group"></i><span>No categories yet</span></div>';
+    return;
+  }
+  let html = `<div class="cat-item ${activeCategory==='all'?'active':''}" onclick="selectCategory('all')">
+    <div class="cat-thumb"><i class="fa-solid fa-border-all"></i></div>
+    <div class="cat-name">All</div>
+  </div>`;
+  html += categories.map(c=>`
+    <div class="cat-item ${activeCategory===c.id?'active':''}" onclick="selectCategory('${c.id}')">
+      <div class="cat-thumb">${c.imageUrl?`<img src="${escapeHtml(c.imageUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.replaceWith(Object.assign(document.createElement('i'),{className:'fa-solid fa-tv'}))">`:'<i class="fa-solid fa-tv"></i>'}</div>
+      <div class="cat-name">${escapeHtml(c.name||'')}</div>
+    </div>
+  `).join('');
+  wrap.innerHTML = html;
+}
+function selectCategory(id){
+  activeCategory = id;
+  renderCategories();
+  renderHomeChannels();
+}
+
+/* =========================================================
+   CHANNEL RENDER (Home — grouped by category, 2 per row)
+========================================================= */
+function renderHomeChannels(){
+  const container = document.getElementById('homeChannelSections');
+  if(channels.length === 0 && dataLoadedFlags.channels){
+    container.innerHTML = '<div class="empty-state"><i class="fa-solid fa-tv"></i><span>No channels available right now</span></div>';
+    return;
+  }
+  if(channels.length === 0) return;
+
+  if(activeCategory !== 'all'){
+    const list = channels.filter(c=>c.categoryId===activeCategory);
+    container.innerHTML = renderChannelSection('Channels', list, false);
+    return;
+  }
+  // grouped by category, each with "See All" (first 6 shown)
+  let html = '';
+  const uncategorized = channels.filter(c=>!c.categoryId || !categories.find(cat=>cat.id===c.categoryId));
+  categories.forEach(cat=>{
+    const list = channels.filter(c=>c.categoryId===cat.id);
+    if(list.length) html += renderChannelSection(cat.name, list, true, cat.id);
+  });
+  if(uncategorized.length) html += renderChannelSection('Other Channels', uncategorized, true);
+  container.innerHTML = html || '<div class="empty-state"><i class="fa-solid fa-tv"></i><span>No channels available</span></div>';
+}
+function renderChannelSection(title, list, limit, catId){
+  const shown = limit ? list.slice(0,6) : list;
+  return `
+    <div class="section">
+      <div class="section-head">
+        <div class="section-title">${escapeHtml(title)}</div>
+        ${limit && list.length>6 ? `<div class="see-all" onclick="selectCategory('${catId||''}')">See All</div>`:''}
+      </div>
+      <div class="channel-grid">${shown.map(ch=>channelCardHtml(ch)).join('')}</div>
+    </div>
+  `;
+}
+function channelCardHtml(ch){
+  const isFav = favorites.includes(ch.id);
+  const online = ch.status === 'online';
+  return `
+    <div class="channel-card" onclick="openPlayerById('${ch.id}')">
+      <div class="ch-status ${online?'online':''}"></div>
+      <div class="ch-top">
+        <div class="ch-badges">
+          ${ch.live ? '<span class="badge badge-live"><i class="fa-solid fa-circle"></i>LIVE</span>' : ''}
+          ${ch.hd ? '<span class="badge badge-hd">HD</span>' : ''}
+        </div>
+        <span class="fav-btn ${isFav?'active':''}" onclick="event.stopPropagation();toggleFavorite('${ch.id}')">
+          <i class="fa-${isFav?'solid':'regular'} fa-heart"></i>
+        </span>
+      </div>
+      <div class="ch-logo-wrap"><img src="${escapeHtml(ch.logoUrl||DEFAULT_LOGO_URL)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';this.classList.add('loaded')"></div>
+      <div class="ch-name">${escapeHtml(ch.name||'')}</div>
+      <div class="ch-desc">${escapeHtml(ch.description||'')}</div>
+    </div>
+  `;
+}
+
+/* =========================================================
+   FAVORITES
+========================================================= */
+function toggleFavorite(id){
+  const idx = favorites.indexOf(id);
+  if(idx>-1) favorites.splice(idx,1); else favorites.push(id);
+  localStorage.setItem('kixo_favorites', JSON.stringify(favorites));
+  if(currentUid){ db.ref('users/'+currentUid+'/favorites').set(favorites).catch(()=>{}); }
+  renderHomeChannels(); renderSearchList(); renderFavorites();
+  updatePlayerFavIcon();
+}
+function loadFavoritesFromCloud(){
+  db.ref('users/'+currentUid+'/favorites').once('value').then(snap=>{
+    const cloud = snap.val();
+    if(Array.isArray(cloud)) { favorites = cloud; localStorage.setItem('kixo_favorites', JSON.stringify(favorites)); }
+    else if(favorites.length){ db.ref('users/'+currentUid+'/favorites').set(favorites).catch(()=>{}); }
+    renderHomeChannels(); renderSearchList(); renderFavorites();
+  }).catch(()=>{});
+}
+function renderFavorites(){
+  const wrap = document.getElementById('favoriteList');
+  const list = channels.filter(c=>favorites.includes(c.id));
+  if(list.length===0){
+    wrap.innerHTML = '<div class="empty-state"><i class="fa-solid fa-heart-crack"></i><span>No favorite channels yet</span></div>';
+    return;
+  }
+  wrap.innerHTML = list.map(ch=>searchRowHtml(ch)).join('');
+}
+
+/* =========================================================
+   SEARCH PAGE
+========================================================= */
+function renderPopularChips(){
+  const wrap = document.getElementById('popularChips');
+  const top = channels.slice(0,6);
+  wrap.innerHTML = top.map(c=>`<div class="chip" onclick="quickSearch('${escapeHtml(c.name||'')}')">${escapeHtml(c.name||'')}</div>`).join('');
+}
+function quickSearch(name){ document.getElementById('searchInput').value = name; onSearchInput(); }
+function onSearchInput(){
+  clearTimeout(window._searchDebounce);
+  window._searchDebounce = setTimeout(()=>{
+    const q = document.getElementById('searchInput').value.trim();
+    document.getElementById('popularSearchWrap').style.display = q ? 'none':'block';
+    renderSearchList(q);
+  }, 180);
+}
+function renderSearchList(query){
+  const wrap = document.getElementById('searchList');
+  let list = channels;
+  if(query){
+    const q = query.toLowerCase();
+    list = channels.filter(c=>(c.name||'').toLowerCase().includes(q));
+  }
+  if(list.length===0){
+    wrap.innerHTML = '<div class="empty-state"><i class="fa-solid fa-magnifying-glass"></i><span>No channels found</span></div>';
+    return;
+  }
+  wrap.innerHTML = list.map(ch=>searchRowHtml(ch)).join('');
+  renderPopularChips();
+}
+function searchRowHtml(ch){
+  const isFav = favorites.includes(ch.id);
+  const cat = categories.find(c=>c.id===ch.categoryId);
+  return `
+    <div class="search-row" onclick="openPlayerById('${ch.id}')">
+      <div class="search-row-logo"><img src="${escapeHtml(ch.logoUrl||DEFAULT_LOGO_URL)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';this.classList.add('loaded')"></div>
+      <div class="search-row-info">
+        <div class="search-row-name">${escapeHtml(ch.name||'')}</div>
+        <div class="search-row-cat">${escapeHtml(cat?cat.name:'Uncategorized')}</div>
+      </div>
+      <span class="fav-btn ${isFav?'active':''}" onclick="event.stopPropagation();toggleFavorite('${ch.id}')">
+        <i class="fa-${isFav?'solid':'regular'} fa-heart"></i>
+      </span>
+    </div>
+  `;
+}
+
+/* =========================================================
+   DESCRIPTION OVERLAY PAGE (admin-controlled content)
+========================================================= */
+let currentDescKey = null;
+function openDescriptionPage(key, title){
+  currentDescKey = key;
+  document.getElementById('descTitle').textContent = title;
+  renderDescriptionContent(key);
+  document.getElementById('descriptionPage').classList.add('active');
+}
+function closeDescriptionPage(){
+  document.getElementById('descriptionPage').classList.remove('active');
+  currentDescKey = null;
+}
+function renderDescriptionContent(key){
+  const box = document.getElementById('descContent');
+  const entry = appInfoData[key] || {};
+
+  if(key === 'developerInfo'){
+    renderDeveloperProfile(box, entry);
+    return;
+  }
+  if(key === 'checkUpdate'){
+    renderUpdateContent(box, entry);
+    return;
+  }
+
+  const text = entry.description || '';
+  if(!text){
+    box.innerHTML = '<div class="desc-loading"><i class="fa-solid fa-circle-info"></i><span>No information added yet.</span></div>';
+    return;
+  }
+  box.textContent = text;
+}
+function renderDeveloperProfile(box, d){
+  if(!d || (!d.name && !d.description)){
+    box.innerHTML = '<div class="desc-loading"><i class="fa-solid fa-circle-info"></i><span>No information added yet.</span></div>';
+    return;
+  }
+  const avatarImg = d.photoUrl || d.logoUrl;
+  const socials = [];
+  if(d.facebook) socials.push({cls:'fb', icon:'fa-brands fa-facebook', label:'Facebook', href:d.facebook});
+  if(d.youtube) socials.push({cls:'yt', icon:'fa-brands fa-youtube', label:'YouTube', href:d.youtube});
+  if(d.website) socials.push({cls:'web', icon:'fa-solid fa-globe', label:'Website', href:d.website});
+  if(d.whatsapp) socials.push({cls:'wa', icon:'fa-brands fa-whatsapp', label:'WhatsApp', href:'https://wa.me/'+String(d.whatsapp).replace(/[^0-9]/g,'')});
+  if(d.email) socials.push({cls:'mail', icon:'fa-solid fa-envelope', label:'Email', href:'mailto:'+d.email});
+
+  box.innerHTML = `
+    <div class="dev-profile-head">
+      <div class="dev-avatar">${avatarImg ? `<img src="${escapeHtml(avatarImg)}">` : '<i class="fa-solid fa-user"></i>'}</div>
+      <div class="dev-name">${escapeHtml(d.name || 'Developer')}</div>
+    </div>
+    ${d.description ? `<div class="dev-desc">${escapeHtml(d.description)}</div>` : ''}
+    ${socials.length ? `<div class="dev-social-row">${socials.map(s=>`<a class="dev-social-btn ${s.cls}" href="${escapeHtml(s.href)}" target="_blank" rel="noopener"><i class="${s.icon}"></i>${s.label}</a>`).join('')}</div>` : ''}
+  `;
+}
+function renderUpdateContent(box, u){
+  const latest = (u && u.latestVersion) ? String(u.latestVersion).trim() : '';
+  const hasUpdate = latest && latest !== APP_VERSION;
+  const btnText = (u && u.buttonText) || 'Download Update';
+  box.innerHTML = `
+    <div class="upd-icon"><i class="fa-solid ${hasUpdate ? 'fa-cloud-arrow-down' : 'fa-circle-check'}"></i></div>
+    <div class="upd-title">${hasUpdate ? escapeHtml(u.updateTitle || 'New Update Available!') : "You're on the latest version"}</div>
+    <div class="upd-versions">
+      <div>Current<br><b>v${escapeHtml(APP_VERSION)}</b></div>
+      <div>Latest<br><b>v${escapeHtml(latest || APP_VERSION)}</b></div>
+    </div>
+    ${(u && u.updateDescription) ? `<div class="upd-desc">${escapeHtml(u.updateDescription)}</div>` : ''}
+    ${hasUpdate && u.downloadUrl ? `<a class="upd-btn" href="${escapeHtml(u.downloadUrl)}" target="_blank" rel="noopener">${escapeHtml(btnText)}</a>` : ''}
+  `;
+}
+
+/* =========================================================
+   PAGE ROUTER
+========================================================= */
+function goToPage(name){
+  const nextPage = document.getElementById('page-'+name);
+  const currentActive = document.querySelector('.page.active');
+
+  // Already on this page — just resync the nav highlight, no transition needed.
+  if(currentActive === nextPage){
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.nav===name));
+    return;
+  }
+
+  const wasHome = document.getElementById('page-home').classList.contains('active');
+  const wasLiveEvents = document.getElementById('page-liveevents').classList.contains('active');
+
+  // GPU-accelerated crossfade: every page stays mounted in the DOM, so this
+  // is a single, synchronous class swap — no reload, no rebuild, no
+  // setTimeout-staged swap. CSS (transform + opacity, 240ms) handles the
+  // whole transition, so the switch is always smooth with no jump/flicker.
+  document.querySelectorAll('.page').forEach(p=>{ if(p!==nextPage) p.classList.remove('active'); });
+  nextPage.classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active', n.dataset.nav===name));
+  if(wasHome && name!=='home') suspendHomePlayerForBackground();
+  if(wasLiveEvents && name!=='liveevents') suspendLiveEventPlayerForBackground();
+  if(name==='search'){ renderPopularChips(); renderSearchList(); }
+  if(name==='liveevents'){ leTick(); }
+  window.scrollTo(0,0);
+}
+
+/* =========================================================
+   UTIL
+========================================================= */
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(()=>t.classList.remove('show'), 2400);
+}
+function shareApp(){
+  const appName = (appInfoData.branding||{}).appName || 'Kixo TV';
+  const link = (appInfoData.shareApp||{}).link || location.href;
+  if(navigator.share){ navigator.share({title:appName, text:'Watch Live TV with '+appName+'!', url:link}).catch(()=>{}); }
+  else { navigator.clipboard?.writeText(link); showToast('Share link copied!'); }
+}
+function clearCache(){
+  const keepKeys = ['kixo_favorites','kixo_settings','kixo_live_favorites','kixo_live_reminders'];
+  Object.keys(localStorage).forEach(k=>{ if(!keepKeys.includes(k)) localStorage.removeItem(k); });
+  if('caches' in window){ caches.keys().then(names=>names.forEach(n=>caches.delete(n))); }
+  showToast('Cache cleared successfully');
+}
+function getDeviceInfo(){
+  const ua = navigator.userAgent || '';
+  let deviceModel = 'Unknown';
+  const modelMatch = ua.match(/;\s*([^;)]+)\s+Build\//i);
+  if(modelMatch && modelMatch[1]) deviceModel = modelMatch[1].trim();
+  else if(/iPhone|iPad|iPod/i.test(ua)) deviceModel = 'Apple ' + (ua.match(/iPhone|iPad|iPod/i)[0]);
+  else if(/Windows/i.test(ua)) deviceModel = 'Windows PC';
+  else if(/Macintosh/i.test(ua)) deviceModel = 'Mac';
+  let androidVersion = 'Unknown';
+  const androidMatch = ua.match(/Android\s([0-9.]+)/i);
+  if(androidMatch && androidMatch[1]) androidVersion = androidMatch[1];
+  else if(/iPhone OS\s([0-9_]+)/i.test(ua)){ androidVersion = 'iOS ' + ua.match(/iPhone OS\s([0-9_]+)/i)[1].replace(/_/g,'.'); }
+  return { deviceModel, androidVersion };
+}
+function openSupportEmail(){
+  const { deviceModel, androidVersion } = getDeviceInfo();
+  const subject = 'KIXO TV Support Request';
+  const body =
+`Hello KIXO TV Support Team,
+
+Please describe your issue below:
+
+----------------------------------------
+
+Issue:
+
+----------------------------------------
+
+Device Model: ${deviceModel}
+Android Version: ${androidVersion}
+App Version: v${APP_VERSION}
+
+Thank you.`;
+  const mailtoUrl = `mailto:kixosupport@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  window.location.href = mailtoUrl;
+}
+
+/* =========================================================
+   SETTINGS TOGGLES
+========================================================= */
+let appSettings = JSON.parse(localStorage.getItem('kixo_settings') || '{"fullscreen":true,"keepscreen":true,"quality":"Auto","speed":1}');
+function applySettingsUI(){
+  document.getElementById('toggle-fullscreen').classList.toggle('on', !!appSettings.fullscreen);
+  document.getElementById('toggle-keepscreen').classList.toggle('on', !!appSettings.keepscreen);
+  document.getElementById('setQualityVal').textContent = appSettings.quality || 'Auto';
+  document.getElementById('setSpeedVal').textContent = (appSettings.speed||1)+'x';
+}
+function toggleSetting(key){
+  appSettings[key] = !appSettings[key];
+  localStorage.setItem('kixo_settings', JSON.stringify(appSettings));
+  applySettingsUI();
+}
+applySettingsUI();
+
+/* =========================================================
+   =================  LIVE VIDEO PLAYER  ===================
+   Single shared player-module (video + controls) that lives
+   inline on the Home page, and gets reparented into #playerPage
+   for a true fullscreen experience — same <video> node throughout,
+   so playback position/buffer is never lost on expand/collapse.
+========================================================= */
+let hls = null;
+let currentChannel = null;
+let isPlaying = true;
+let controlsTimer = null;
+let wakeLock = null;
+let currentFit = 'contain';
+let playbackSpeed = appSettings.speed || 1;
+let forcedLandscape = false;
+let netRetryCount = 0;
+let mediaRetryCount = 0;
+let videoEl = null; // resolved once the module is first mounted
+
+/* =========================================================
+   SHARED: One-tap Fullscreen + Landscape helper, used by
+   BOTH the Home Page player and the Live Events player so a
+   single Fullscreen button always delivers true fullscreen
+   AND landscape together, with no separate rotate step.
+
+   Strategy (most reliable across Android Chrome / PWA / iOS):
+   1. Request native Fullscreen on the element immediately
+      (must stay synchronous with the user's tap).
+   2. Apply the CSS landscape-rotate class right away too, so
+      the rotation is instant and never waits on step 3 — this
+      guarantees "Full" always looks landscape immediately even
+      if native fullscreen or orientation-lock are blocked.
+   3. If the real Screen Orientation Lock API is available
+      (mainly Android Chrome), lock to landscape for a true
+      device rotation and drop the CSS rotate hack so the two
+      don't stack and rotate twice.
+========================================================= */
+function goFullscreenLandscape(fsEl, rotateEl, rotateClass){
+  rotateEl.classList.add(rotateClass);
+  const req = fsEl.requestFullscreen || fsEl.webkitRequestFullscreen;
+  if(!req){ return; }
+  Promise.resolve(req.call(fsEl)).then(()=>{
+    if(screen.orientation && screen.orientation.lock){
+      screen.orientation.lock('landscape').then(()=>{
+        rotateEl.classList.remove(rotateClass); // real rotation now — avoid double-rotating
+      }).catch(()=>{ /* lock unsupported/blocked — CSS rotate above already applied */ });
+    }
+  }).catch(()=>{ /* fullscreen blocked — CSS rotate above still shows landscape */ });
+}
+function exitFullscreenLandscape(rotateEl, rotateClass){
+  rotateEl.classList.remove(rotateClass);
+  if(screen.orientation && screen.orientation.unlock){ try{ screen.orientation.unlock(); }catch(e){} }
+  if(document.fullscreenElement){ document.exitFullscreen().catch(()=>{}); }
+}
+
+function ensurePlayerModuleMounted(){
+  if(document.getElementById('playerModule')) return;
+  const tpl = document.getElementById('playerModuleTemplate');
+  document.getElementById('homePlayerWrap').appendChild(tpl.content.cloneNode(true));
+  videoEl = document.getElementById('videoEl');
+  bindVideoEvents();
+}
+
+function openPlayerById(id){
+  const ch = channels.find(c=>c.id===id);
+  if(!ch) return showToast('Channel not found');
+  // Search → Home in one smooth step: search panel closes, Home opens,
+  // and the channel loads straight into the same Home player — no back tap needed.
+  goToPage('home');
+  selectChannel(ch);
+}
+function selectChannel(ch){
+  ensurePlayerModuleMounted();
+  const isNewChannel = !currentChannel || currentChannel.id !== ch.id;
+  currentChannel = ch;
+  homePlayerSuspended = false;
+  const resumeOv = document.getElementById('playerResumeOverlay');
+  if(resumeOv) resumeOv.classList.remove('show');
+
+  document.getElementById('page-home').classList.add('player-active');
+  moveModuleInline();
+  document.getElementById('playerChannelName').textContent = ch.name || '';
+  document.getElementById('playerLiveBadge').style.display = ch.live!==false ? 'flex':'none';
+  updatePlayerFavIcon();
+
+  if(isNewChannel){ netRetryCount=0; mediaRetryCount=0; loadStream(ch.streamUrl); }
+  requestWakeLockIfEnabled();
+  resetControlsTimer();
+}
+
+/* ---- TV-style Previous/Next channel switching ----
+   Steps to the adjacent channel in the current channel list while the
+   player is open. Same player-module, same <video> element throughout —
+   only the HLS source is swapped (via selectChannel -> loadStream), so
+   switching is instant and never destroys/rebuilds the player. Wraps
+   around at the start/end of the list so rapid taps always work. */
+function switchChannel(direction){
+  if(!currentChannel || !channels.length) return;
+  const idx = channels.findIndex(c=>c.id===currentChannel.id);
+  if(idx===-1) return;
+  const nextIdx = (idx + direction + channels.length) % channels.length;
+  selectChannel(channels[nextIdx]);
+  resetControlsTimer();
+}
+
+/* =========================================================
+   HOME PAGE VIDEO AUTO-STOP SYSTEM (requirement 9)
+   Leaving Home (another bottom-nav tab) or the browser tab/app going
+   to background fully releases the stream — HLS destroyed, video
+   unloaded, wake lock released — so nothing plays or buffers off-screen.
+   Returning to Home never auto-plays again; the user must tap Play,
+   which reloads the stream fresh.
+========================================================= */
+let homePlayerSuspended = false;
+function suspendHomePlayerForBackground(){
+  if(!currentChannel || homePlayerSuspended) return;
+  if(!document.getElementById('playerModule')) return;
+  homePlayerSuspended = true;
+  if(hls){ hls.destroy(); hls=null; }
+  if(videoEl){ try{ videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); }catch(e){} }
+  releaseWakeLock();
+  isPlaying = false;
+  const overlay = document.getElementById('playerResumeOverlay');
+  if(overlay) overlay.classList.add('show');
+}
+function resumeHomeStream(){
+  if(!currentChannel) return;
+  homePlayerSuspended = false;
+  const overlay = document.getElementById('playerResumeOverlay');
+  if(overlay) overlay.classList.remove('show');
+  netRetryCount = 0; mediaRetryCount = 0;
+  loadStream(currentChannel.streamUrl);
+  requestWakeLockIfEnabled();
+}
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden && document.getElementById('page-home').classList.contains('active')){
+    suspendHomePlayerForBackground();
+  }
+});
+function moveModuleInline(){
+  const module = document.getElementById('playerModule');
+  const wrap = document.getElementById('homePlayerWrap');
+  if(module.parentElement !== wrap) wrap.appendChild(module);
+  module.classList.remove('mode-fullscreen','force-landscape');
+  module.classList.add('mode-inline');
+  forcedLandscape = false;
+  document.getElementById('playerPage').classList.remove('active');
+  if(document.fullscreenElement){ document.exitFullscreen().catch(()=>{}); }
+}
+function expandToFullscreen(){
+  const module = document.getElementById('playerModule');
+  const page = document.getElementById('playerPage');
+  page.appendChild(module);
+  module.classList.remove('mode-inline');
+  module.classList.add('mode-fullscreen');
+  page.classList.add('active');
+  // One tap = Landscape + Fullscreen together, no separate rotate step needed
+  forcedLandscape = true;
+  goFullscreenLandscape(module, module, 'force-landscape');
+  populateQualityOptions();
+  populateSpeedOptions();
+  resetControlsTimer();
+}
+function collapseToInline(){
+  forcedLandscape = false;
+  exitFullscreenLandscape(document.getElementById('playerModule'), 'force-landscape');
+  moveModuleInline();
+  resetControlsTimer();
+}
+function closeInlinePlayer(){
+  document.getElementById('page-home').classList.remove('player-active');
+  document.getElementById('playerPage').classList.remove('active');
+  if(document.fullscreenElement){ document.exitFullscreen().catch(()=>{}); }
+  stopStream();
+  currentChannel = null;
+}
+function stopStream(){
+  if(hls){ hls.destroy(); hls=null; }
+  if(videoEl){ videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); }
+  releaseWakeLock();
+}
+
+function loadStream(url){
+  const loading = document.getElementById('playerLoading');
+  const errBox = document.getElementById('playerError');
+  errBox.classList.remove('show');
+  loading.classList.remove('hide');
+  if(hls){ hls.destroy(); hls=null; }
+
+  if(!url){ showStreamError(); return; }
+
+  if(Hls.isSupported()){
+    hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: true,
+      backBufferLength: 30,
+      maxBufferLength: 15,
+      maxMaxBufferLength: 60,
+      maxBufferHole: 0.5,
+      liveSyncDurationCount: 3,
+      liveMaxLatencyDurationCount: 10,
+      maxLiveSyncPlaybackRate: 1.3,
+      fragLoadingTimeOut: 20000,
+      manifestLoadingTimeOut: 10000,
+      manifestLoadingMaxRetry: 4,
+      manifestLoadingRetryDelay: 500,
+      levelLoadingTimeOut: 10000,
+      startLevel: -1,
+      capLevelToPlayerSize: true,
+      testBandwidth: true,
+      nudgeMaxRetry: 5,
+      nudgeOffset: 0.1
+    });
+    hls.loadSource(url);
+    hls.attachMedia(videoEl);
+    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{
+      loading.classList.add('hide');
+      populateQualityOptions();
+      videoEl.playbackRate = playbackSpeed;
+      videoEl.play().then(()=>{isPlaying=true; updatePlayIcon();}).catch(()=>{});
+    });
+    hls.on(Hls.Events.ERROR, (evt,data)=>{
+      if(!data.fatal) return;
+      switch(data.type){
+        case Hls.ErrorTypes.NETWORK_ERROR:
+          netRetryCount++;
+          if(netRetryCount <= 5){
+            loading.classList.remove('hide');
+            setTimeout(()=>{ if(hls) hls.startLoad(); }, Math.min(1000*netRetryCount, 5000));
+          } else { showStreamError(); }
+          break;
+        case Hls.ErrorTypes.MEDIA_ERROR:
+          mediaRetryCount++;
+          if(mediaRetryCount <= 3){ hls.recoverMediaError(); }
+          else { showStreamError(); }
+          break;
+        default:
+          showStreamError();
+      }
+    });
+  } else if(videoEl.canPlayType('application/vnd.apple.mpegurl')){
+    videoEl.src = url;
+    videoEl.addEventListener('loadedmetadata', ()=>{ loading.classList.add('hide'); videoEl.play(); }, {once:true});
+    videoEl.addEventListener('error', showStreamError, {once:true});
+  } else {
+    showStreamError();
+  }
+}
+function showStreamError(){
+  document.getElementById('playerLoading').classList.add('hide');
+  document.getElementById('playerError').classList.add('show');
+}
+function retryStream(){
+  document.getElementById('playerError').classList.remove('show');
+  netRetryCount = 0; mediaRetryCount = 0;
+  if(currentChannel) loadStream(currentChannel.streamUrl);
+}
+
+/* Play / Pause */
+function togglePlay(){
+  if(videoEl.paused){ videoEl.play(); isPlaying=true; } else { videoEl.pause(); isPlaying=false; }
+  updatePlayIcon();
+  resetControlsTimer();
+}
+function updatePlayIcon(){
+  document.getElementById('playPauseBtn').innerHTML = `<i class="fa-solid fa-${isPlaying?'pause':'play'}"></i>`;
+}
+
+/* Seek (double tap / buttons) */
+function seek(sec){
+  videoEl.currentTime = Math.max(0, videoEl.currentTime + sec);
+  const ind = document.getElementById(sec<0?'seekLeft':'seekRight');
+  ind.classList.add('show');
+  setTimeout(()=>ind.classList.remove('show'), 500);
+  resetControlsTimer();
+}
+function bindVideoEvents(){
+  let lastTap=0;
+  const module = document.getElementById('playerModule');
+
+  /* Single tap = instant controller show/hide. If a 2nd tap follows within
+     300ms in the same spot, ALSO treat it as double-tap seek (left=-10s, right=+10s).
+     Buttons, the progress bar and menus handle their own clicks and are excluded here. */
+  module.addEventListener('click', function(e){
+    if(e.target.closest('button, .progress-bar, .player-menu, input, select')) return;
+    toggleControls();
+    resetControlsTimer();
+    const now = Date.now();
+    if(now - lastTap < 300){
+      const rect = module.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if(x < rect.width/2) seek(-10); else seek(10);
+    }
+    lastTap = now;
+  });
+
+  videoEl.addEventListener('timeupdate', ()=>{
+    if(!videoEl.duration || !isFinite(videoEl.duration)){
+      // Live stream with no fixed duration — show LIVE badge only
+      document.getElementById('liveDotBadge').style.display = 'flex';
+      document.getElementById('currentTimeTxt').style.display = 'none';
+      document.getElementById('durationTxt').style.display = 'none';
+      return;
+    }
+    const pct = (videoEl.currentTime/videoEl.duration)*100;
+    document.getElementById('progressFill').style.width = pct+'%';
+    document.getElementById('progressDot').style.left = pct+'%';
+    document.getElementById('liveDotBadge').style.display = 'none';
+    document.getElementById('currentTimeTxt').style.display = 'block';
+    document.getElementById('durationTxt').style.display = 'block';
+    document.getElementById('currentTimeTxt').textContent = formatTime(videoEl.currentTime);
+    document.getElementById('durationTxt').textContent = formatTime(videoEl.duration);
+  });
+  videoEl.addEventListener('waiting', ()=> document.getElementById('playerLoading').classList.remove('hide'));
+  videoEl.addEventListener('playing', ()=> document.getElementById('playerLoading').classList.add('hide'));
+
+  /* Volume (right side) & Brightness (left side) vertical swipe gestures.
+     Brightness uses the app's own dark overlay — never touches device brightness. */
+  let gestureStartY=0, gestureStartVal=0, gestureMode=null;
+  module.addEventListener('touchstart', e=>{
+    if(e.touches.length!==1) return;
+    if(e.target.closest('button, .progress-bar, .player-menu')) return;
+    gestureStartY = e.touches[0].clientY;
+    const rect = module.getBoundingClientRect();
+    gestureMode = (e.touches[0].clientX - rect.left) < rect.width/2 ? 'brightness':'volume';
+    gestureStartVal = gestureMode==='volume' ? videoEl.volume : brightnessLevel;
+  }, {passive:true});
+  module.addEventListener('touchmove', e=>{
+    if(!gestureMode || e.touches.length!==1) return;
+    const dy = gestureStartY - e.touches[0].clientY;
+    const newVal = Math.min(1, Math.max(0, gestureStartVal + dy/250));
+    if(gestureMode==='volume'){
+      videoEl.volume = newVal;
+      showGestureIndicator('right','volume-high', newVal*100);
+    } else {
+      brightnessLevel = newVal;
+      document.getElementById('brightnessOverlay').style.opacity = (1-newVal)*0.85;
+      showGestureIndicator('left','sun', newVal*100);
+    }
+  }, {passive:true});
+  module.addEventListener('touchend', ()=>{ gestureMode=null; });
+}
+let brightnessLevel = 1;
+let gestureHideTimer = null;
+function showGestureIndicator(side, icon, percent){
+  const ind = document.getElementById('gestureIndicator');
+  ind.classList.remove('left','right');
+  ind.classList.add(side, 'show');
+  document.getElementById('gestureIcon').className = 'fa-solid fa-'+icon;
+  document.getElementById('gestureBarFill').style.height = percent+'%';
+  document.getElementById('gestureValue').textContent = Math.round(percent)+'%';
+  clearTimeout(gestureHideTimer);
+  gestureHideTimer = setTimeout(()=> ind.classList.remove('show'), 700);
+}
+function toggleControls(){
+  document.getElementById('playerOverlay').classList.toggle('hidden-controls');
+}
+function resetControlsTimer(){
+  clearTimeout(controlsTimer);
+  document.getElementById('playerOverlay').classList.remove('hidden-controls');
+  controlsTimer = setTimeout(()=>{
+    if(isPlaying) document.getElementById('playerOverlay').classList.add('hidden-controls');
+  }, 4000);
+}
+
+function seekToClick(e){
+  const bar = document.getElementById('progressBar');
+  const rect = bar.getBoundingClientRect();
+  const pct = (e.clientX-rect.left)/rect.width;
+  if(videoEl.duration && isFinite(videoEl.duration)) videoEl.currentTime = pct*videoEl.duration;
+}
+
+/* Quality menu (HLS levels) */
+function populateQualityOptions(){
+  const wrap = document.getElementById('qualityOptions');
+  if(!hls || !hls.levels || !hls.levels.length){
+    wrap.innerHTML = '<div class="player-menu-item selected">Auto</div>';
+    return;
+  }
+  let html = `<div class="player-menu-item ${hls.autoLevelEnabled?'selected':''}" onclick="setQuality(-1)">Auto</div>`;
+  hls.levels.forEach((lvl,i)=>{
+    html += `<div class="player-menu-item ${hls.currentLevel===i?'selected':''}" onclick="setQuality(${i})">${lvl.height}p</div>`;
+  });
+  wrap.innerHTML = html;
+}
+function setQuality(i){
+  if(hls){ hls.currentLevel = i; }
+  populateQualityOptions();
+  closeMenus();
+  showToast(i===-1?'Quality: Auto':'Quality changed');
+}
+
+/* Speed menu */
+const speeds = [0.5,0.75,1,1.25,1.5,2];
+function populateSpeedOptions(){
+  document.getElementById('speedOptions').innerHTML = speeds.map(s=>`
+    <div class="player-menu-item ${playbackSpeed===s?'selected':''}" onclick="setSpeed(${s})">${s}x</div>
+  `).join('');
+}
+function setSpeed(s){
+  playbackSpeed = s;
+  videoEl.playbackRate = s;
+  populateSpeedOptions();
+  closeMenus();
+}
+
+/* Aspect / Fit */
+function setFit(mode){
+  currentFit = mode;
+  const wrap = document.getElementById('playerModule');
+  wrap.classList.remove('video-fit-contain','video-fit-cover','video-fit-fill');
+  wrap.classList.add('video-fit-'+mode);
+  document.querySelectorAll('#menuFit .player-menu-item').forEach(el=>el.classList.toggle('selected', el.dataset.fit===mode));
+  closeMenus();
+}
+
+/* Menus (quality/speed/fit) */
+function openMenu(type){
+  closeMenus();
+  if(type==='quality') populateQualityOptions();
+  if(type==='speed') populateSpeedOptions();
+  document.getElementById('menu'+capitalize(type)).classList.add('show');
+  resetControlsTimer();
+}
+function closeMenus(){
+  document.querySelectorAll('.player-menu').forEach(m=>m.classList.remove('show'));
+}
+function capitalize(s){ return s.charAt(0).toUpperCase()+s.slice(1); }
+
+/* Fullscreen (native browser fullscreen while already in the fullscreen player) & Rotate */
+function toggleFullscreen(){
+  const wrap = document.getElementById('playerModule');
+  if(!document.fullscreenElement){
+    forcedLandscape = true;
+    goFullscreenLandscape(wrap, wrap, 'force-landscape');
+  } else {
+    forcedLandscape = false;
+    exitFullscreenLandscape(wrap, 'force-landscape');
+  }
+  resetControlsTimer();
+}
+function rotateOrientation(){
+  const module = document.getElementById('playerModule');
+  // Home Page inline player: Rotate = instant Fullscreen + Landscape together,
+  // no separate expand step needed — same one-tap behavior as the expand icon.
+  if(module.classList.contains('mode-inline')){
+    expandToFullscreen();
+    return;
+  }
+  // Already fullscreen — toggle landscape via the same robust helper used
+  // everywhere else, so real orientation-lock state never gets out of sync.
+  forcedLandscape = !forcedLandscape;
+  if(forcedLandscape){ goFullscreenLandscape(module, module, 'force-landscape'); }
+  else { module.classList.remove('force-landscape'); if(screen.orientation && screen.orientation.unlock){ try{ screen.orientation.unlock(); }catch(e){} } }
+  resetControlsTimer();
+}
+
+/* Lock screen */
+function toggleLock(lock){
+  document.getElementById('playerLockScreen').classList.toggle('show', lock);
+  document.getElementById('playerOverlay').style.pointerEvents = lock ? 'none':'auto';
+  if(!lock) resetControlsTimer();
+}
+
+/* Picture-in-Picture */
+function togglePip(){
+  if(document.pictureInPictureElement){ document.exitPictureInPicture().catch(()=>{}); }
+  else if(videoEl.requestPictureInPicture){ videoEl.requestPictureInPicture().catch(()=>showToast('PiP not supported')); }
+  else showToast('PiP not supported on this device');
+}
+
+/* Favorite from player */
+function toggleFavFromPlayer(){
+  if(!currentChannel) return;
+  toggleFavorite(currentChannel.id);
+}
+function updatePlayerFavIcon(){
+  if(!currentChannel) return;
+  const btn = document.getElementById('playerFavBtn');
+  if(!btn) return;
+  const isFav = favorites.includes(currentChannel.id);
+  btn.innerHTML = `<i class="fa-${isFav?'solid':'regular'} fa-heart"></i>`;
+}
+
+/* Wake Lock (Keep Screen On) */
+async function requestWakeLockIfEnabled(){
+  if(!appSettings.keepscreen || !('wakeLock' in navigator)) return;
+  try{ wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
+}
+function releaseWakeLock(){
+  if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock=null; }
+}
+
+/* Close menus when tapping outside */
+document.addEventListener('click', function(e){
+  if(!e.target.closest('.player-menu') && !e.target.closest('.tool-btn')){ closeMenus(); }
+});
+
+function formatTime(sec){
+  if(!isFinite(sec)) return '00:00';
+  const h = Math.floor(sec/3600);
+  const m = Math.floor((sec%3600)/60);
+  const s = Math.floor(sec%60);
+  const mm = String(m).padStart(2,'0');
+  const ss = String(s).padStart(2,'0');
+  return h>0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/* If the system exits native fullscreen (Esc, Android back gesture, etc.)
+   while we're in the fullscreen player, drop back to Portrait automatically. */
+document.addEventListener('fullscreenchange', ()=>{
+  if(!document.fullscreenElement){
+    if(screen.orientation && screen.orientation.unlock){ try{ screen.orientation.unlock(); }catch(e){} }
+    const module = document.getElementById('playerModule');
+    if(module && module.classList.contains('mode-fullscreen') && forcedLandscape){
+      forcedLandscape = false;
+      module.classList.remove('force-landscape');
+    }
+  }
+});
+
+</script>
+
+<!-- =========================================================
+     ANDROID TV / SMART-TV REMOTE SUPPORT (additive only)
+     DPAD navigation, focus highlighting, remote play/pause/
+     seek/back for both the inline/fullscreen channel player
+     and the Live Event player. No existing Home/Live TV/
+     Movies/Series/Search/Categories/Favorites/Settings/
+     Firebase/Admin logic is touched.
+========================================================= -->
+<script>
+(function(){
+  "use strict";
+
+  function isTvLikeDevice(){
+    var ua = navigator.userAgent || '';
+    return /(GoogleTV|AndroidTV|BRAVIA|AFT[A-Z]?|SMART-TV|SmartTV|Tizen|WebOS|HbbTV)/i.test(ua) ||
+           (window.innerWidth >= 960 && !('ontouchstart' in window));
+  }
+  if(isTvLikeDevice()) document.documentElement.classList.add('tv-mode');
+
+  var FOCUSABLE_SELECTOR = 'button, a[href], [tabindex]:not([tabindex="-1"]), .channel-card, .icon-btn, .tool-btn, .kxp-round-btn, .kxp-fs-btn';
+
+  function visibleFocusables(){
+    var nodes = Array.prototype.slice.call(document.querySelectorAll(FOCUSABLE_SELECTOR));
+    return nodes.filter(function(el){
+      if(el.disabled) return false;
+      var rect = el.getBoundingClientRect();
+      if(rect.width === 0 && rect.height === 0) return false;
+      var style = window.getComputedStyle(el);
+      if(style.visibility === 'hidden' || style.display === 'none') return false;
+      var parent = el.closest('.page, .player-menu, .kxp-more-menu, #lmpOverlay');
+      if(parent){
+        var pStyle = window.getComputedStyle(parent);
+        if(pStyle.display === 'none') return false;
+        if(parent.classList.contains('page') && !parent.classList.contains('active')) return false;
+      }
+      return true;
+    });
+  }
+
+  function nearestInDirection(current, dir){
+    var list = visibleFocusables();
+    if(!current) return list[0] || null;
+    var c = current.getBoundingClientRect();
+    var cx = c.left + c.width/2, cy = c.top + c.height/2;
+    var best = null, bestScore = Infinity;
+    list.forEach(function(el){
+      if(el === current) return;
+      var r = el.getBoundingClientRect();
+      var ex = r.left + r.width/2, ey = r.top + r.height/2;
+      var dx = ex - cx, dy = ey - cy;
+      var primary, cross, ok;
+      if(dir === 'right'){ ok = dx > 4; primary = dx; cross = dy; }
+      else if(dir === 'left'){ ok = dx < -4; primary = -dx; cross = dy; }
+      else if(dir === 'down'){ ok = dy > 4; primary = dy; cross = dx; }
+      else { ok = dy < -4; primary = -dy; cross = dx; }
+      if(!ok) return;
+      var score = primary + Math.abs(cross) * 2.2;
+      if(score < bestScore){ bestScore = score; best = el; }
+    });
+    return best;
+  }
+
+  function moveFocus(dir){
+    var active = document.activeElement;
+    var next = nearestInDirection(active && active !== document.body ? active : null, dir);
+    if(next){ next.focus(); }
+  }
+
+  function triggerBack(){
+    var closeBtn = document.querySelector('.player-icon-btn.full-only[onclick*="collapseToInline"], .kxp-round-btn[onclick*="closeMatchPlayer"], .player-back, [onclick*="closeDescriptionPage"]');
+    if(closeBtn){ closeBtn.click(); return; }
+    if(typeof goToPage === 'function'){ goToPage('home'); }
+  }
+
+  document.addEventListener('keydown', function(e){
+    var key = e.key;
+    var code = e.keyCode;
+    switch(key){
+      case 'ArrowRight': moveFocus('right'); e.preventDefault(); break;
+      case 'ArrowLeft': moveFocus('left'); e.preventDefault(); break;
+      case 'ArrowDown': moveFocus('down'); e.preventDefault(); break;
+      case 'ArrowUp': moveFocus('up'); e.preventDefault(); break;
+      case 'Enter':
+        if(document.activeElement && document.activeElement !== document.body){ document.activeElement.click(); }
+        break;
+      case 'GoBack':
+        triggerBack(); e.preventDefault(); break;
+      default:
+        if(code === 461){ triggerBack(); e.preventDefault(); }
+    }
+  }, false);
+
+  /* ---- Remote control for the main channel player (Play/Pause/Seek) ---- */
+  document.addEventListener('keydown', function(e){
+    var playerFull = document.querySelector('.player-module.mode-fullscreen');
+    if(!playerFull) return;
+    if(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    switch(e.key){
+      case ' ': case 'MediaPlayPause':
+        if(typeof togglePlay === 'function'){ togglePlay(); e.preventDefault(); } break;
+      case 'ArrowRight':
+        if(typeof seek === 'function'){ seek(10); e.preventDefault(); } break;
+      case 'ArrowLeft':
+        if(typeof seek === 'function'){ seek(-10); e.preventDefault(); } break;
+    }
+  }, false);
+
+  /* ---- Remote control for the Live Event player (Play/Pause/Seek/Back) ---- */
+  document.addEventListener('keydown', function(e){
+    var lmp = document.getElementById('lmpOverlay');
+    if(!lmp || !lmp.classList.contains('mode-fullscreen')) return;
+    if(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    switch(e.key){
+      case ' ': case 'MediaPlayPause':
+        if(typeof kxpTogglePlay === 'function'){ kxpTogglePlay(); e.preventDefault(); } break;
+      case 'ArrowRight':
+        if(typeof kxpSeekBy === 'function'){ kxpSeekBy(10); e.preventDefault(); } break;
+      case 'ArrowLeft':
+        if(typeof kxpSeekBy === 'function'){ kxpSeekBy(-10); e.preventDefault(); } break;
+      case 'Backspace':
+        if(typeof closeMatchPlayer === 'function'){ closeMatchPlayer(); e.preventDefault(); } break;
+    }
+  }, false);
+})();
+</script>
+
+<!-- =========================================================
+     PWA — SERVICE WORKER / INSTALL / UPDATE / OFFLINE LOGIC
+     Self-contained script. Does not call, override, or depend
+     on any variable/function from the app script above, so the
+     existing Home / Live TV / Live Event / Movies / Series /
+     Search / Settings / Category / Player / Admin / Firebase
+     logic is left completely untouched.
+========================================================= -->
+<script>
+(function(){
+  "use strict";
+  var PWA_CACHE_VERSION = "kixo-tv-v2";
+  var PWA_ICON = "https://res.cloudinary.com/ltkg6o3y/image/upload/f_auto,q_auto/1000037437_qynpl3";
+
+  /* ---------- 1. SERVICE WORKER (built as a Blob so the whole
+     app still ships as a single index.html file) ---------- */
+  var swSource = [
+    'const CACHE_NAME = "' + PWA_CACHE_VERSION + '";',
+    'const PRECACHE_URLS = [self.registration.scope, "' + PWA_ICON + '"];',
+    '',
+    'self.addEventListener("install", (event) => {',
+    '  self.skipWaiting();',
+    '  event.waitUntil(',
+    '    caches.open(CACHE_NAME).then((cache) => {',
+    '      return Promise.all(PRECACHE_URLS.map((url) => cache.add(url).catch(()=>{})));',
+    '    })',
+    '  );',
+    '});',
+    '',
+    'self.addEventListener("activate", (event) => {',
+    '  event.waitUntil(',
+    '    caches.keys().then((names) => Promise.all(',
+    '      names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))',
+    '    )).then(() => self.clients.claim())',
+    '  );',
+    '});',
+    '',
+    'self.addEventListener("message", (event) => {',
+    '  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();',
+    '});',
+    '',
+    'self.addEventListener("fetch", (event) => {',
+    '  const req = event.request;',
+    '  if (req.method !== "GET") return;',
+    '  const url = new URL(req.url);',
+    '  const isNavigation = req.mode === "navigate";',
+    '  const isStaticAsset = ["style","script","image","font"].includes(req.destination);',
+    '',
+    '  if (isNavigation) {',
+    '    event.respondWith(',
+    '      fetch(req).then((res) => {',
+    '        const clone = res.clone();',
+    '        caches.open(CACHE_NAME).then((c) => c.put(req, clone));',
+    '        return res;',
+    '      }).catch(() => caches.match(req).then((c) => c || caches.match(self.registration.scope)))',
+    '    );',
+    '    return;',
+    '  }',
+    '',
+    '  if (isStaticAsset || url.hostname !== self.location.hostname) {',
+    '    event.respondWith(',
+    '      caches.match(req).then((cached) => {',
+    '        const network = fetch(req).then((res) => {',
+    '          if (res && res.status === 200) {',
+    '            const clone = res.clone();',
+    '            caches.open(CACHE_NAME).then((c) => c.put(req, clone));',
+    '          }',
+    '          return res;',
+    '        }).catch(() => cached);',
+    '        return cached || network;',
+    '      })',
+    '    );',
+    '  }',
+    '});'
+  ].join('\n');
+
+  var swRegistration = null;
+
+  function registerServiceWorker(){
+    if(!('serviceWorker' in navigator)) return;
+    var blob = new Blob([swSource], { type: 'application/javascript' });
+    var swUrl = URL.createObjectURL(blob);
+    navigator.serviceWorker.register(swUrl).then(function(reg){
+      swRegistration = reg;
+
+      // Update detection: a new worker found and installed while an
+      // old one is already controlling the page = update available.
+      reg.addEventListener('updatefound', function(){
+        var newWorker = reg.installing;
+        if(!newWorker) return;
+        newWorker.addEventListener('statechange', function(){
+          if(newWorker.state === 'installed' && navigator.serviceWorker.controller){
+            showUpdateBanner();
+          }
+        });
+      });
+
+      // Periodically check for a new version.
+      setInterval(function(){ reg.update().catch(function(){}); }, 60 * 60 * 1000);
+    }).catch(function(){ /* PWA install/offline features simply won't be available */ });
+
+    var refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function(){
+      if(refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+  }
+
+  function showUpdateBanner(){
+    var el = document.getElementById('pwaUpdateBanner');
+    if(el) el.classList.add('show');
+  }
+  window.pwaApplyUpdate = function(){
+    var el = document.getElementById('pwaUpdateBanner');
+    if(el) el.classList.remove('show');
+    if(swRegistration && swRegistration.waiting){
+      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      window.location.reload();
+    }
+  };
+
+  /* ---------- 2. INSTALL PROMPT ---------- */
+  var deferredInstallPrompt = null;
+
+  function isStandalone(){
+    return window.matchMedia('(display-mode: standalone)').matches ||
+           window.navigator.standalone === true;
+  }
+
+  function showInstallButton(){
+    if(isStandalone()) return;
+    var btn = document.getElementById('pwaInstallBtn');
+    if(btn) btn.classList.add('show');
+  }
+  function hideInstallButton(){
+    var btn = document.getElementById('pwaInstallBtn');
+    if(btn) btn.classList.remove('show');
+  }
+
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    showInstallButton();
+  });
+
+  window.pwaInstallApp = function(){
+    if(!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.then(function(choice){
+      if(choice.outcome === 'accepted'){
+        hideInstallButton();
+      }
+      deferredInstallPrompt = null;
+    });
+  };
+
+  window.addEventListener('appinstalled', function(){
+    hideInstallButton();
+    deferredInstallPrompt = null;
+    if(typeof showToast === 'function'){
+      showToast('KIXO TV installed successfully!');
+    }
+  });
+
+  // Already installed / running standalone → never show the button.
+  if(isStandalone()) hideInstallButton();
+
+  /* ---------- 3. OFFLINE / RECONNECT ---------- */
+  var offlineScreen = document.getElementById('pwaOfflineScreen');
+  var offlineStatus = document.getElementById('pwaOfflineStatus');
+
+  function goOffline(){
+    if(offlineScreen) offlineScreen.classList.add('show');
+    if(offlineStatus) offlineStatus.textContent = 'Waiting for connection…';
+  }
+  function goOnline(){
+    if(!offlineScreen || !offlineScreen.classList.contains('show')) return;
+    if(offlineStatus) offlineStatus.textContent = 'Back online — reloading…';
+    setTimeout(function(){ window.location.reload(); }, 600);
+  }
+
+  window.addEventListener('offline', goOffline);
+  window.addEventListener('online', goOnline);
+  if(!navigator.onLine) goOffline();
+
+  /* ---------- 4. BOOTSTRAP ---------- */
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', registerServiceWorker);
+  } else {
+    registerServiceWorker();
+  }
+})();
+</script>
+</body>
+</html>
